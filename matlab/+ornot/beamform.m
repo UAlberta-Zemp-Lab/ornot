@@ -13,7 +13,7 @@ if ~ornot.checkBeamformer()
 end
 
 % Allocate Data Frame Count x Ensemble Count x Region Count images
-images_size = [bp.raw_data_dimension(3), bp.raw_data_dimension(4), numel(settings.regions)];
+images_size = [bp.data_frame_count, bp.ensemble_count, numel(settings.regions)];
 if nargout ~= 0
     images = cell(images_size);
 else
@@ -52,6 +52,8 @@ end
 if ~isreal(data)
     settings.demodulate = false;
 end
+
+% TODO(DD): Add Data conversion / use of data descriptor
 
 descriptor = OGLBeamformerDataDescriptor;
 descriptor.layout        = OGLBeamformerDataLayout.RawBuffer;

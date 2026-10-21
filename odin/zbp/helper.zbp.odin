@@ -11,6 +11,7 @@ Header :: struct {
 		^HeaderV1,
 		^HeaderV2,
 		^HeaderV3,
+		^HeaderV4,
 	},
 	len: u64,
 }
@@ -34,6 +35,8 @@ get_header :: proc(headerBytes: []byte) -> (header: Header, ok: bool) {
 		header = {cast(^HeaderV2)raw_data(headerBytes[:size_of(HeaderV2)]), auto_cast len(headerBytes)}
 	case 3:
 		header = {cast(^HeaderV3)raw_data(headerBytes[:size_of(HeaderV3)]), auto_cast len(headerBytes)}
+	case 4:
+		header = {cast(^HeaderV4)raw_data(headerBytes[:size_of(HeaderV4)]), auto_cast len(headerBytes)}
 	case:
 		log.errorf("Unsupported Major Version Number %d", baseHeader.major)
 		ok = false
@@ -56,6 +59,9 @@ allocations_per_receive :: proc(header: Header) -> (count: u32, ok := true) {
 	case ^HeaderV2:
 		contrast_mode = h.contrast_mode
 	case ^HeaderV3:
+		contrast_mode = h.contrast_mode
+		contrast_data_flags = transmute(ContrastDataFlags)cast(u8)h.contrast_data_flags
+	case ^HeaderV4:
 		contrast_mode = h.contrast_mode
 		contrast_data_flags = transmute(ContrastDataFlags)cast(u8)h.contrast_data_flags
 	}
@@ -113,6 +119,9 @@ get_element_count :: proc(header: Header) -> (element_count: [2]u16, ok := true)
 		channel_count = h.channel_count
 		data_frame_count = h.raw_data_dimension.z
 		break
+	case ^HeaderV4:
+		element_count = auto_cast h.element_count
+		return
 	}
 
 	max_element_count: [RCAOrientation]u32
@@ -226,6 +235,8 @@ get_time_delay :: proc(header: Header, #any_int data_frame_index: u32) -> (time_
 		}
 	case ^HeaderV3:
 		time_delay = (get_header_offset(header, []f32, h.time_delays_offset, h.raw_data_dimension.z) or_return)[data_frame_index]
+	case ^HeaderV4:
+		time_delay = (get_header_offset(header, []f32, h.time_delays_offset, h.data_frame_count) or_return)[data_frame_index]
 	}
 	return
 }
@@ -249,6 +260,9 @@ get_emission_parameter :: proc(header: Header, #any_int data_frame_index: u32) -
 	case ^HeaderV3:
 		emission_descriptors_offset = h.emission_descriptors_offset
 		data_frame_count = h.raw_data_dimension.z
+	case ^HeaderV4:
+		emission_descriptors_offset = h.emission_descriptors_offset
+		data_frame_count = h.data_frame_count
 	}
 	if emission_descriptors_offset >= 0 {
 		emission_descriptor := (get_header_offset(header, []EmissionDescriptor, emission_descriptors_offset, data_frame_count) or_return)[data_frame_index]
@@ -306,6 +320,11 @@ get_acquisition_parameter :: proc(header: Header, $T: typeid, #any_int data_fram
 		parameters_offset = h.acquisition_parameters_offset
 		receive_event_count = h.receive_event_count
 		data_frame_count = h.raw_data_dimension.z
+	case ^HeaderV4:
+		acquisition_kind = h.acquisition_mode
+		parameters_offset = h.acquisition_parameters_offset
+		receive_event_count = h.receive_event_count
+		data_frame_count = h.data_frame_count
 	}
 
 	parameter = &(get_header_offset(header, []T, parameters_offset, data_frame_count) or_return)[data_frame_index]
@@ -330,6 +349,11 @@ get_transmit_foci :: proc(header: Header, data_frame_index: u32) -> (transmitFoc
 		parameters_offset = h.acquisition_parameters_offset
 		receive_event_count = h.receive_event_count
 		data_frame_count = h.raw_data_dimension.z
+	case ^HeaderV4:
+		acquisition_kind = h.acquisition_mode
+		parameters_offset = h.acquisition_parameters_offset
+		receive_event_count = h.receive_event_count
+		data_frame_count = h.data_frame_count
 	}
 
 	transmit_foci_offset: i32 = -1
@@ -374,6 +398,11 @@ get_transmit_receive_orientations :: proc(header: Header, data_frame_index: u32)
 		parameters_offset = h.acquisition_parameters_offset
 		receive_event_count = h.receive_event_count
 		data_frame_count = h.raw_data_dimension.z
+	case ^HeaderV4:
+		acquisition_kind = h.acquisition_mode
+		parameters_offset = h.acquisition_parameters_offset
+		receive_event_count = h.receive_event_count
+		data_frame_count = h.data_frame_count
 	}
 
 	orientations_offset: i32 = -1
@@ -412,6 +441,11 @@ get_focus_depths :: proc(header: Header, data_frame_index: u32) -> (elements: []
 		parameters_offset = h.acquisition_parameters_offset
 		receive_event_count = h.receive_event_count
 		data_frame_count = h.raw_data_dimension.z
+	case ^HeaderV4:
+		acquisition_kind = h.acquisition_mode
+		parameters_offset = h.acquisition_parameters_offset
+		receive_event_count = h.receive_event_count
+		data_frame_count = h.data_frame_count
 	}
 
 	focal_depths_offset: i32 = -1
@@ -453,6 +487,11 @@ get_origin_offsets :: proc(header: Header, data_frame_index: u32) -> (elements: 
 		parameters_offset = h.acquisition_parameters_offset
 		receive_event_count = h.receive_event_count
 		data_frame_count = h.raw_data_dimension.z
+	case ^HeaderV4:
+		acquisition_kind = h.acquisition_mode
+		parameters_offset = h.acquisition_parameters_offset
+		receive_event_count = h.receive_event_count
+		data_frame_count = h.data_frame_count
 	}
 
 	steering_angles_offset: i32 = -1
@@ -491,6 +530,11 @@ get_tilting_angles :: proc(header: Header, data_frame_index: u32) -> (elements: 
 		parameters_offset = h.acquisition_parameters_offset
 		receive_event_count = h.receive_event_count
 		data_frame_count = h.raw_data_dimension.z
+	case ^HeaderV4:
+		acquisition_kind = h.acquisition_mode
+		parameters_offset = h.acquisition_parameters_offset
+		receive_event_count = h.receive_event_count
+		data_frame_count = h.data_frame_count
 	}
 
 	steering_angles_offset: i32 = -1
@@ -529,6 +573,11 @@ get_sparse_elements :: proc(header: Header, data_frame_index: u32) -> (elements:
 		parameters_offset = h.acquisition_parameters_offset
 		receive_event_count = h.receive_event_count
 		data_frame_count = h.raw_data_dimension.z
+	case ^HeaderV4:
+		acquisition_kind = h.acquisition_mode
+		parameters_offset = h.acquisition_parameters_offset
+		receive_event_count = h.receive_event_count
+		data_frame_count = h.data_frame_count
 	}
 
 	sparse_elements_offset: i32 = -1
@@ -554,6 +603,14 @@ get_channel_mapping :: proc(header: Header) -> (mapping: []i16, ok := true) {
 		mapping = get_header_offset(header, []i16, h.channel_mapping_offset, h.channel_count) or_return
 	case ^HeaderV3:
 		mapping = get_header_offset(header, []i16, h.channel_mapping_offset, h.channel_count) or_return
+	case ^HeaderV4:
+		if h.data_layout_kind == .VsxPageSet && h.data_layout_offset >= 0 {
+			layout := get_header_offset(header, ^VsxPageSetDataLayoutParameters, h.data_layout_offset) or_return
+			if layout.channel_mapping_offset >= 0 {
+				mapping_count := h.element_count[0] + h.element_count[1]
+				mapping = get_header_offset(header, []i16, layout.channel_mapping_offset, mapping_count) or_return
+			}
+		}
 	}
 	return
 }
@@ -567,6 +624,36 @@ set_channel_mapping :: proc(header: ^Header, mapping: []i16, allocator := contex
 		channel_count = h.channel_count
 	case ^HeaderV3:
 		channel_count = h.channel_count
+	case ^HeaderV4:
+		if len(mapping) == 0 {
+			if h.data_layout_kind == .VsxPageSet && h.data_layout_offset >= 0 {
+				layout := get_header_offset(header^, ^VsxPageSetDataLayoutParameters, h.data_layout_offset) or_return
+				layout.channel_mapping_offset = -1
+			}
+			return true
+		}
+		if h.data_layout_kind != .VsxPageSet || h.data_layout_offset < 0 {
+			log.error("Version 4 channel mappings require VSX page-set layout parameters!")
+			return
+		}
+		mapping_count := h.element_count[0] + h.element_count[1]
+		if len(mapping) != int(mapping_count) {
+			log.errorf("VSX page-set mapping must contain all %d array channels; got %d!", mapping_count, len(mapping))
+			return
+		}
+		layout_offset := h.data_layout_offset
+		layout := get_header_offset(header^, ^VsxPageSetDataLayoutParameters, layout_offset) or_return
+		if layout.channel_mapping_offset >= 0 {
+			if header_mapping, header_mapping_ok := get_header_offset(header^, []i16, layout.channel_mapping_offset, auto_cast mapping_count);
+			   header_mapping_ok {
+				copy(header_mapping, mapping)
+				return true
+			}
+		}
+		offset := set_header_offset(header, mapping, allocator) or_return
+		layout = get_header_offset(header^, ^VsxPageSetDataLayoutParameters, layout_offset) or_return
+		layout.channel_mapping_offset = offset
+		return true
 	}
 
 	if channel_count != auto_cast len(mapping) {

@@ -9,6 +9,8 @@ arguments (Output)
     pushParameters(1,1) OGLBeamformerPushParameters
 end
 
+% TODO(DD): Use element count, data frame count, channel count
+
 eventCount = double(bp.receive_event_count);
 
 parameterSet = OGLBeamformerParameterSet;

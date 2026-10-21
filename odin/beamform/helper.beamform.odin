@@ -56,6 +56,8 @@ create_data_descriptor :: proc(header: zbp.Header) -> (descriptor: ogl.DataDescr
 		descriptor.kind = auto_cast h.raw_data_kind
 		descriptor.contrast_mode = auto_cast h.contrast_mode
 		descriptor.dimensions = h.raw_data_dimension
+	case ^zbp.HeaderV4:
+		log.panicf("Not Implemented!")
 	}
 	return
 }
@@ -72,6 +74,8 @@ create_parameter_set :: proc(header: zbp.Header, data_frame_index: u32) -> (para
 		update_parameter_set_v2(&param_set, header, data_frame_index) or_return
 	case ^zbp.HeaderV3:
 		update_parameter_set_v3(&param_set, header, data_frame_index) or_return
+	case ^zbp.HeaderV4:
+		update_parameter_set_v4(&param_set, header, data_frame_index) or_return
 	case:
 		#no_type_assert base := cast(^zbp.BaseHeader)h.(^zbp.HeaderV1)
 		log.errorf("Unsupported Version: Major: %d, Minor: %D", base.major, base.minor)
@@ -284,6 +288,48 @@ update_parameter_set_v3 :: proc(param_set: ^ogl.ParameterSet, header: zbp.Header
 		v3.raw_data_dimension.z,
 		data_frame_index,
 		v3.acquisition_parameters_offset,
+	) or_return
+
+	return
+}
+
+update_parameter_set_v4 :: proc(param_set: ^ogl.ParameterSet, header: zbp.Header, data_frame_index: u32) -> (ok := true) {
+	v4: ^zbp.HeaderV4; v4_ok: bool
+	if v4, v4_ok = header.ptr.(^zbp.HeaderV4); !v4_ok {
+		log.error("Header is not V4!")
+		ok = false
+		return
+	}
+
+	param_set.transducer_tile_count = auto_cast v4.transducer_tile_count
+	param_set.transducer_transforms = (zbp.get_header_offset(header, [^]f32, v4.transducer_transforms_offset) or_return)
+	param_set.transducer_element_pitch = v4.transducer_element_pitch
+	param_set.transducer_channel_count = zbp.get_element_count(header) or_return
+
+	param_set.data_kind = auto_cast v4.raw_data_kind
+	param_set.contrast_mode = auto_cast v4.contrast_mode
+
+	param_set.data_channel_count = max(v4.element_count.x, v4.element_count.y) // TODO (DD): Confirm the meaning of this field
+	param_set.receive_event_count = v4.receive_event_count
+	param_set.sample_count = v4.sample_count
+
+	param_set.acquisition_kind = auto_cast v4.acquisition_mode
+	param_set.decode_mode = auto_cast v4.decode_mode
+
+	param_set.sampling_mode = v4.sampling_mode == .Standard ? ._4X : ._2X
+	param_set.sampling_frequency = v4.sampling_frequency
+	param_set.demodulation_frequency =
+		(zbp.get_header_offset(header, []f32, v4.demodulation_frequencies_offset, v4.data_frame_count) or_return)[data_frame_index]
+
+	param_set.speed_of_sound = v4.speed_of_sound
+
+	update_parameter_set_acquisition_parameter(
+		param_set,
+		header,
+		v4.receive_event_count,
+		v4.data_frame_count,
+		data_frame_index,
+		v4.acquisition_parameters_offset,
 	) or_return
 
 	return
