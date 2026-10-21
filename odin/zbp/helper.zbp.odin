@@ -11,6 +11,7 @@ Header :: struct {
 		^HeaderV1,
 		^HeaderV2,
 		^HeaderV3,
+		^HeaderV4,
 	},
 	len: u64,
 }
@@ -34,6 +35,8 @@ get_header :: proc(headerBytes: []byte) -> (header: Header, ok: bool) {
 		header = {cast(^HeaderV2)raw_data(headerBytes[:size_of(HeaderV2)]), auto_cast len(headerBytes)}
 	case 3:
 		header = {cast(^HeaderV3)raw_data(headerBytes[:size_of(HeaderV3)]), auto_cast len(headerBytes)}
+	case 4:
+		header = {cast(^HeaderV4)raw_data(headerBytes[:size_of(HeaderV4)]), auto_cast len(headerBytes)}
 	case:
 		log.errorf("Unsupported Major Version Number %d", baseHeader.major)
 		ok = false
@@ -56,6 +59,9 @@ allocations_per_receive :: proc(header: Header) -> (count: u32, ok := true) {
 	case ^HeaderV2:
 		contrast_mode = h.contrast_mode
 	case ^HeaderV3:
+		contrast_mode = h.contrast_mode
+		contrast_data_flags = transmute(ContrastDataFlags)cast(u8)h.contrast_data_flags
+	case ^HeaderV4:
 		contrast_mode = h.contrast_mode
 		contrast_data_flags = transmute(ContrastDataFlags)cast(u8)h.contrast_data_flags
 	}
@@ -111,6 +117,9 @@ get_element_count :: proc(header: Header) -> (element_count: [2]u16, ok := true)
 		channel_count = h.channel_count
 		data_frame_count = h.raw_data_dimension.z
 		break
+	case ^HeaderV4:
+		element_count = auto_cast h.element_count
+		return
 	}
 
 	max_element_count: [RCAOrientation]u32
@@ -592,6 +601,14 @@ get_channel_mapping :: proc(header: Header) -> (mapping: []i16, ok := true) {
 		mapping = get_header_offset(header, []i16, h.channel_mapping_offset, h.channel_count) or_return
 	case ^HeaderV3:
 		mapping = get_header_offset(header, []i16, h.channel_mapping_offset, h.channel_count) or_return
+	case ^HeaderV4:
+		if h.data_layout_kind == .VsxPageSet && h.data_layout_offset >= 0 {
+			layout := get_header_offset(header, ^VsxPageSetDataLayoutParameters, h.data_layout_offset) or_return
+			if layout.channel_mapping_offset >= 0 {
+				mapping_count := h.element_count[0] + h.element_count[1]
+				mapping = get_header_offset(header, []i16, layout.channel_mapping_offset, mapping_count) or_return
+			}
+		}
 	}
 	return
 }
@@ -605,6 +622,36 @@ set_channel_mapping :: proc(header: ^Header, mapping: []i16, allocator := contex
 		channel_count = h.channel_count
 	case ^HeaderV3:
 		channel_count = h.channel_count
+	case ^HeaderV4:
+		if len(mapping) == 0 {
+			if h.data_layout_kind == .VsxPageSet && h.data_layout_offset >= 0 {
+				layout := get_header_offset(header^, ^VsxPageSetDataLayoutParameters, h.data_layout_offset) or_return
+				layout.channel_mapping_offset = -1
+			}
+			return true
+		}
+		if h.data_layout_kind != .VsxPageSet || h.data_layout_offset < 0 {
+			log.error("Version 4 channel mappings require VSX page-set layout parameters!")
+			return
+		}
+		mapping_count := h.element_count[0] + h.element_count[1]
+		if len(mapping) != int(mapping_count) {
+			log.errorf("VSX page-set mapping must contain all %d array channels; got %d!", mapping_count, len(mapping))
+			return
+		}
+		layout_offset := h.data_layout_offset
+		layout := get_header_offset(header^, ^VsxPageSetDataLayoutParameters, layout_offset) or_return
+		if layout.channel_mapping_offset >= 0 {
+			if header_mapping, header_mapping_ok := get_header_offset(header^, []i16, layout.channel_mapping_offset, auto_cast mapping_count);
+			   header_mapping_ok {
+				copy(header_mapping, mapping)
+				return true
+			}
+		}
+		offset := set_header_offset(header, mapping, allocator) or_return
+		layout = get_header_offset(header^, ^VsxPageSetDataLayoutParameters, layout_offset) or_return
+		layout.channel_mapping_offset = offset
+		return true
 	}
 
 	if channel_count != auto_cast len(mapping) {
