@@ -7,24 +7,24 @@ package ornot_zbp
 HeaderMagic     :: 0x5042504d455afeca
 OffsetAlignment :: 0x04
 
-RCAOrientation :: enum {
+RCAOrientation :: enum u32 {
 	None    = 0,
 	Rows    = 1,
 	Columns = 2,
 }
 
-DecodeMode :: enum {
+DecodeMode :: enum u32 {
 	None     = 0,
 	Hadamard = 1,
 	Walsh    = 2,
 }
 
-SamplingMode :: enum {
+SamplingMode :: enum u32 {
 	Standard = 0,
 	Bandpass = 1,
 }
 
-AcquisitionKind :: enum {
+AcquisitionKind :: enum u32 {
 	FORCES         = 0,
 	UFORCES        = 1,
 	HERCULES       = 2,
@@ -41,18 +41,18 @@ AcquisitionKind :: enum {
 	XDoppler       = 13,
 }
 
-ContrastMode :: enum {
+ContrastMode :: enum u32 {
 	None = 0,
 	A1S2 = 1,
 	A2   = 2,
 }
 
-EmissionKind :: enum {
+EmissionKind :: enum u32 {
 	Sine  = 0,
 	Chirp = 1,
 }
 
-DataKind :: enum {
+DataKind :: enum u32 {
 	Int16          = 0,
 	Int16Complex   = 1,
 	Float32        = 2,
@@ -61,12 +61,12 @@ DataKind :: enum {
 	Float16Complex = 5,
 }
 
-DataCompressionKind :: enum {
+DataCompressionKind :: enum u32 {
 	None = 0,
 	ZSTD = 1,
 }
 
-ContrastDataFlagsKind :: enum {
+ContrastDataFlagsKind :: enum u32 {
 	Reduced = 0,
 }
 ContrastDataFlags :: bit_set[ContrastDataFlagsKind]
