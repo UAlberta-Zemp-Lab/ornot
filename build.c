@@ -4711,8 +4711,8 @@ metagen_emit_odin_code(MetaContext *ctx, Arena *arena)
 
 			read_only global str8 flag_base_suffix = str8_comp("Kind");
 
-			if (!flags) meta_begin_scope(m, enum_name, str8(" :: enum {"));
-			else meta_begin_scope(m, enum_name, flag_base_suffix, str8(" :: enum {"));
+			if (!flags) meta_begin_scope(m, enum_name, str8(" :: enum u32 {"));
+			else meta_begin_scope(m, enum_name, flag_base_suffix, str8(" :: enum u32 {"));
 			metagen_push_counted_enum_body(m, str8(""), str8(""), str8("= "), str8(","), e->table.entries[0], e->table.entry_count);
 			meta_end_scope(m, str8("}"));
 
