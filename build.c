@@ -149,8 +149,12 @@ typedef u64      uptr;
 #define MB(a)   ((u64)(a) << 20ULL)
 #define KB(a)   ((u64)(a) << 10ULL)
 
+// Length-prefixed string
+// NOTE(DD): the strings still always have a null 
+// termination byte at the end, past the length
 typedef struct {s64 length; u8 *data;} str8;
 #define str8(s) (str8){.length = (s64)sizeof(s) - 1, .data = (u8 *)s}
+// Compile-Time String
 #define str8_comp(s) {sizeof(s) - 1, (u8 *)s}
 
 ///////////////////
@@ -754,6 +758,7 @@ da_reserve_(Arena *a, void *data, da_count *capacity, da_count needed, u64 align
 	return data;
 }
 
+// NOTE(DD): Performs no allocation or copy
 function str8
 str8_from_c_str(char *c_str)
 {
@@ -781,7 +786,8 @@ str8_contains(str8 s, u8 byte)
 	return result;
 }
 
-/* NOTE(rnp): returns < 0 if byte is not found */
+// Searches for byte starting from end of string
+// NOTE(rnp): returns < 0 if byte is not found
 function s64
 str8_scan_backwards(str8 s, u8 byte)
 {
@@ -790,6 +796,8 @@ str8_scan_backwards(str8 s, u8 byte)
 	return result;
 }
 
+// removes `cut` bytes from the beginning of the string
+// NOTE(DD): performs no deallocation
 function str8
 str8_cut_head(str8 s, s64 cut)
 {
@@ -801,6 +809,7 @@ str8_cut_head(str8 s, s64 cut)
 	return result;
 }
 
+// Allocates backing buffer for str8 in arena
 function str8
 str8_alloc(Arena *a, s64 length)
 {
@@ -808,6 +817,7 @@ str8_alloc(Arena *a, s64 length)
 	return result;
 }
 
+// Joins multiple str8 parts. Final str8 Backing buffer allocated in arena
 #define push_str8_from_parts(a, j, ...) push_str8_from_parts_((a), (j), arg_list(str8, __VA_ARGS__))
 function str8
 push_str8_from_parts_(Arena *arena, str8 joiner, str8 *parts, s64 count)
@@ -832,6 +842,7 @@ push_str8_from_parts_(Arena *arena, str8 joiner, str8 *parts, s64 count)
 	return result;
 }
 
+// Copies string into arena
 function str8
 push_str8(Arena *a, str8 str)
 {
