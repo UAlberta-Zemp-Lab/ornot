@@ -84,8 +84,13 @@ switch bsp.acquisition_kind
             orientations(1:bsp.acquisition_count);
     case {ZBP.AcquisitionKind.FORCES, ZBP.AcquisitionKind.UFORCES}
         bsp.single_orientation = 1;
-        bsp.transmit_receive_orientation = ...
-            parameters.acquisition_parameters(section_number).transmit_focus.transmit_receive_orientation;
+        transmit_focus = parameters.acquisition_parameters(section_number).transmit_focus;
+        bsp.transmit_receive_orientation = transmit_focus.transmit_receive_orientation;
+        % NOTE (DD) (December 8, 2026): This calculation ignores steering angle as the beamformer does not
+        % currently actually support steered beams for FORCES
+        bsp.focal_vector = [ ...
+            atan2d(transmit_focus.origin_offset, -transmit_focus.focal_depth), ...
+            sign(transmit_focus.focal_depth).*sqrt(transmit_focus.focal_depth.^2 + transmit_focus.origin_offset.^2)];
     case ZBP.AcquisitionKind.EPIC_FORCES % TODO: Temporary approximation for visualization purposes.
         bsp.acquisition_kind = ZBP.AcquisitionKind.FORCES;
         bsp.single_focus       = 1;
