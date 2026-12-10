@@ -5,6 +5,7 @@ import "core:log"
 import "core:os"
 import "core:strings"
 import "ornot:beamform"
+import ogl "ornot:beamform/ogl_beamformer"
 import "ornot:zbp"
 
 main :: proc() {
@@ -45,25 +46,25 @@ main :: proc() {
 	if !header_ok do log.panic("Failed to load ZBP header!")
 
 	// Get Raw Data
-	raw_data: []byte
+	raw_data_slice: []byte
 	raw_compression: zbp.DataCompressionKind
 	switch h in header.ptr {
 	case ^zbp.HeaderV1:
 	case ^zbp.HeaderV2:
 		if h.raw_data_offset >= 0 {
-			raw_data, _ = zbp.get_header_offset_slice(header, []byte, h.raw_data_offset, header.len - auto_cast h.raw_data_offset)
+			raw_data_slice, _ = zbp.get_header_offset_slice(header, []byte, h.raw_data_offset, header.len - auto_cast h.raw_data_offset)
 			raw_compression = h.raw_data_compression_kind
 		}
 	case ^zbp.HeaderV3:
 		if h.raw_data_offset >= 0 {
-			raw_data, _ = zbp.get_header_offset_slice(header, []byte, h.raw_data_offset, h.raw_data_size)
+			raw_data_slice, _ = zbp.get_header_offset_slice(header, []byte, h.raw_data_offset, h.raw_data_size)
 			raw_compression = h.raw_data_compression_kind
 		}
 	case ^zbp.HeaderV4:
 		log.panic("Not Implemented!")
 	}
 
-	if len(raw_data) == 0 {
+	if len(raw_data_slice) == 0 {
 		log.panic("Not Implemented!")
 	}
 
@@ -74,15 +75,43 @@ main :: proc() {
 		log.panic("Not Implemented!")
 	}
 
+	data_descriptor := beamform.create_data_descriptor(header)
+
 	parameter_set, parameter_set_ok := beamform.create_parameter_set(header, 0)
 	if !parameter_set_ok do log.panic("Failed to create parameter set!")
 
-	parameter_set.output_points = {128, 128, 1, 1}
+	parameter_set.output_points = {1024, 1024, 1, 1}
 	parameter_set.reconstruction_flags = {.Demodulate, .DAS, .CoherencyWeighting}
 	parameter_set.decimation_rate = 1
 	parameter_set.f_number = 1
 	parameter_set.interpolation_mode = .Cubic
 	parameter_set.readi_group_count = 0
 
+	// TODO(DD): Do this better
+	push_parameters: ogl.PushParameters
+	push_parameters.voxel_transform = transmute([16]f32)beamform.create_xz_plane_transmform({-50e-3, 50e-3}, {20e-3, 100e-3}, 0e-3)
+	push_parameters.focus_depth = 50e-3
+	push_parameters.steering_angle = 0
+	push_parameters.origin_offset = 0e-3
+	push_parameters.transmit_receive_orientation = cast(u16)transmute(u8)(zbp.TransmitReceiveOrientation{transmit = .Rows, receive = .Columns})
+
+	result: u32
+	// result = ogl.maximum_rf_data_size()
+	result = ogl.push_parameter_register(&parameter_set, 0)
+	if !check_ogl_result(result) do return
+
+	result = ogl.push_data_with_compute(raw_data(raw_data_slice), &data_descriptor, &push_parameters, 0)
+	if !check_ogl_result(result) do return
+
 	log.info("Load Success!")
+}
+
+check_ogl_result :: proc(result: u32) -> (ok := true) {
+	if result == 0 {
+		error_kind := ogl.get_last_error()
+		error_string := ogl.get_last_error_string()
+		log.errorf("Ogl Beamformer Error: %s: %s", error_string, error_kind)
+		ok = false
+	}
+	return
 }

@@ -14,6 +14,12 @@ Header :: struct {
 	},
 	len: u64,
 }
+transmit_mode_to_standard_encoding: [4]TransmitReceiveOrientation = {
+	{transmit = .Rows, receive = .Rows},
+	{transmit = .Rows, receive = .Columns},
+	{transmit = .Columns, receive = .Rows},
+	{transmit = .Columns, receive = .Columns},
+}
 
 get_header :: proc(headerBytes: []byte) -> (header: Header, ok: bool) {
 	baseHeader := cast(^BaseHeader)raw_data(headerBytes)
@@ -87,17 +93,21 @@ bytes_per_sample :: proc(kind: DataKind) -> (size: u32, ok := true) {
 }
 
 get_element_count :: proc(header: Header) -> (element_count: [2]u16, ok := true) {
-	channel_count, data_frame_count: u32
+	receive_event_count, channel_count, data_frame_count: u32
+	acquisition_kind: AcquisitionKind
 	switch h in header.ptr {
 	case ^HeaderV1:
-		channel_count = h.channel_count
-		data_frame_count = h.raw_data_dimension.z
-		break
+		transmit_mode := transmit_mode_to_standard_encoding[h.transmit_mode]
+		if transmit_mode.receive == .Rows do element_count = {auto_cast h.channel_count, 0}
+		else if transmit_mode.receive == .Columns do element_count = {0, auto_cast h.channel_count}
+		return
 	case ^HeaderV2:
+		receive_event_count = h.receive_event_count
 		channel_count = h.channel_count
 		data_frame_count = h.raw_data_dimension.z
 		break
 	case ^HeaderV3:
+		receive_event_count = h.receive_event_count
 		channel_count = h.channel_count
 		data_frame_count = h.raw_data_dimension.z
 		break
@@ -105,11 +115,85 @@ get_element_count :: proc(header: Header) -> (element_count: [2]u16, ok := true)
 
 	max_element_count: [RCAOrientation]u32
 	outerLoop: for i in 0 ..< data_frame_count {
-		receive_orientations := get_transmit_receive_orientations(header, i) or_return
-		for orientation in receive_orientations {
+		switch acquisition_kind {
+		case .FORCES:
+			acq_param := get_acquisition_parameter(header, FORCESParameters, i) or_return
+			orientation := cast(TransmitReceiveOrientation)acq_param.transmit_focus.transmit_receive_orientation
 			if orientation.receive == .None do continue
 			max_element_count[orientation.receive] = channel_count
 			if max_element_count[.Rows] != 0 && max_element_count[.Columns] != 0 do break outerLoop
+		case .UFORCES:
+			acq_param := get_acquisition_parameter(header, uFORCESParameters, i) or_return
+			orientation := cast(TransmitReceiveOrientation)acq_param.transmit_focus.transmit_receive_orientation
+			if orientation.receive == .None do continue
+			max_element_count[orientation.receive] = channel_count
+			if max_element_count[.Rows] != 0 && max_element_count[.Columns] != 0 do break outerLoop
+		case .HERCULES:
+			acq_param := get_acquisition_parameter(header, HERCULESParameters, i) or_return
+			orientation := cast(TransmitReceiveOrientation)acq_param.transmit_focus.transmit_receive_orientation
+			if orientation.receive == .None do continue
+			max_element_count[orientation.receive] = channel_count
+			if max_element_count[.Rows] != 0 && max_element_count[.Columns] != 0 do break outerLoop
+		case .RCA_VLS:
+			acq_param := get_acquisition_parameter(header, VLSParameters, i) or_return
+			orientations_offset := acq_param.transmit_receive_orientations_offset
+			orientations := get_header_offset_slice(header, []TransmitReceiveOrientation, orientations_offset, receive_event_count) or_return
+			for orientation in orientations {
+				if orientation.receive == .None do continue
+				max_element_count[orientation.receive] = channel_count
+				if max_element_count[.Rows] != 0 && max_element_count[.Columns] != 0 do break outerLoop
+			}
+		case .RCA_TPW:
+			acq_param := get_acquisition_parameter(header, TPWParameters, i) or_return
+			orientations_offset := acq_param.transmit_receive_orientations_offset
+			orientations := get_header_offset_slice(header, []TransmitReceiveOrientation, orientations_offset, receive_event_count) or_return
+			for orientation in orientations {
+				if orientation.receive == .None do continue
+				max_element_count[orientation.receive] = channel_count
+				if max_element_count[.Rows] != 0 && max_element_count[.Columns] != 0 do break outerLoop
+			}
+		case .UHERCULES:
+			acq_param := get_acquisition_parameter(header, uHERCULESParameters, i) or_return
+			orientation := cast(TransmitReceiveOrientation)acq_param.transmit_focus.transmit_receive_orientation
+			if orientation.receive == .None do continue
+			max_element_count[orientation.receive] = channel_count
+			if max_element_count[.Rows] != 0 && max_element_count[.Columns] != 0 do break outerLoop
+		case .RACES:
+			log.error("Not Implemented!")
+			ok = false
+		case .EPIC_FORCES:
+			acq_param := get_acquisition_parameter(header, EPIC_FORCESParameters, i) or_return
+			foci_offset := acq_param.transmit_foci_offset
+			foci := get_header_offset_slice(header, []RCATransmitFocus, foci_offset, receive_event_count) or_return
+			for focus in foci {
+				orientation := cast(TransmitReceiveOrientation)focus.transmit_receive_orientation
+				if orientation.receive == .None do continue
+				max_element_count[orientation.receive] = channel_count
+				if max_element_count[.Rows] != 0 && max_element_count[.Columns] != 0 do break outerLoop
+			}
+		case .EPIC_UFORCES:
+			log.error("Not Implemented!")
+			ok = false
+		case .EPIC_UHERCULES:
+			log.error("Not Implemented!")
+			ok = false
+		case .Flash:
+			log.error("Not Implemented!")
+			ok = false
+		case .HERO_PA:
+			acq_param := get_acquisition_parameter(header, HERO_PAParameters, i) or_return
+			orientation := cast(TransmitReceiveOrientation)acq_param.transmit_receive_orientation
+			if orientation.receive == .None do continue
+			max_element_count[orientation.receive] = channel_count
+			if max_element_count[.Rows] != 0 && max_element_count[.Columns] != 0 do break outerLoop
+		case .HEXDoppler:
+			max_element_count[.Rows] = channel_count
+			max_element_count[.Columns] = channel_count
+			break outerLoop
+		case .XDoppler:
+			max_element_count[.Rows] = channel_count
+			max_element_count[.Columns] = channel_count
+			break outerLoop
 		}
 	}
 
@@ -552,6 +636,7 @@ set_channel_mapping :: proc(header: ^Header, mapping: []i16, allocator := contex
 get_header_offset :: proc {
 	get_header_offset_value,
 	get_header_offset_ptr,
+	get_header_offset_multiptr,
 	get_header_offset_slice,
 }
 
@@ -574,6 +659,17 @@ get_header_offset_ptr :: #force_inline proc(header: Header, $T: typeid/^$E, #any
 			return
 		}
 		#no_bounds_check value = cast(^E)raw_data(get_header_backing(header)[offset:][:size_of(E)])
+	}
+	ok = true
+	return
+}
+
+get_header_offset_multiptr :: #force_inline proc(header: Header, $T: typeid/[^]$E, #any_int offset: i32) -> (value: T, ok: bool) {
+	if offset >= 0 {
+		if offset + size_of(E) > auto_cast header.len {
+			return
+		}
+		#no_bounds_check value = cast([^]E)raw_data(get_header_backing(header)[offset:][:size_of(E)])
 	}
 	ok = true
 	return
