@@ -15,70 +15,112 @@ else
     images = {};
 end
 
-for i = 1:prod(images_size)
-    [section_index, ensemble_index, region_index] = ind2sub(images_size, i);
+data = bp.data;
+if isa(data, 'double')
+    data = single(data);
+end
+switch class(data)
+    case 'int16'
+        if isreal(data)
+            dataKind = OGLBeamformerDataKind.Int16;
+        else
+            dataKind = OGLBeamformerDataKind.Int16Complex;
+        end
+    case 'single'
+        if isreal(data)
+            dataKind = OGLBeamformerDataKind.Float32;
+        else
+            dataKind = OGLBeamformerDataKind.Float32Complex;
+        end
+    otherwise
+        error('ornot:beamform:UnsupportedDataKind', ...
+            'Unsupported raw data class: %s', class(data));
+end
 
-    bsp = ornot.OGLBeamformerSimpleParametersFromParameters(bp, section_index);
-    bsp = ornot.updateOglBeamformerSimpleParametersFromSettings(bsp, settings);
-    bsp = updateBspFilter(bsp, bp, section_index);
+descriptor = OGLBeamformerDataDescriptor;
+descriptor.layout        = OGLBeamformerDataLayout.RawBuffer;
+descriptor.kind          = dataKind;
+descriptor.contrast_mode = bp.contrast_mode;
+descriptor.dimensions    = bp.raw_data_dimension;
+descriptor.dimensions(3:4) = 1;
 
-    data = bp.data;
-    switch class(data)
-        case 'int16'
-            if isreal(data)
-                bsp.data_kind = int32(OGLBeamformerDataKind.Int16);
-            else
-                bsp.data_kind = int32(OGLBeamformerDataKind.Int16Complex);
-                data = reshape([real(data);imag(data)],[],1);
-            end
-        case {'single', 'double'}
-            if isa(data, 'double')
-                data = single(data);
-            end
-            if isreal(data)
-                bsp.data_kind = int32(OGLBeamformerDataKind.Float32);
-            else
-                bsp.data_kind = int32(OGLBeamformerDataKind.Float32Complex);
-                data = reshape([real(data);imag(data)],[],1);
-            end
+% Regions with the same output size share a parameter register, so each size is pushed once per data frame.
+% NOTE(DD): This is not a reason to have 50 different region types. Keep it within sensible limits
+regionOutputPoints = reshape([settings.regions.output_points], 3, []).';
+[groupOutputPoints, ~, regionGroups] = unique(regionOutputPoints, 'rows', 'stable');
+groupCount = size(groupOutputPoints, 1);
+
+calllib('ogl_beamformer_lib', 'beamformer_set_global_timeout', uint32(settings.timeout_milliseconds));
+
+% NOTE(DD): Our outer most loop is data frames so we can reuse parameter sets
+for data_frame_index = 1:bp.raw_data_dimension(3)
+    [parameterSet, pushParameters] = ornot.OGLBeamformerParameterSetFromParameters( ...
+        bp, settings, data_frame_index);
+    parameterSet.data_kind = dataKind;
+    parameterSet.output_points(4) = settings.average_frame;
+    complexOutput = bitand(parameterSet.reconstruction_flags, uint32(OGLBeamformerReconstructionFlags.Demodulate)) ~= 0;
+
+    for group_index = 1:groupCount
+        parameterSet.output_points(1:3) = groupOutputPoints(group_index, :);
+        pushParameterRegister(toLibraryParameterSet(parameterSet), uint32(group_index - 1));
     end
 
-    bsp.output_points(1:3) = settings.regions(region_index).output_points;
-    bsp.output_points(4) = settings.average_frame;
-    bsp.das_voxel_transform = settings.regions(region_index).das_voxel_transform(:);
+    for ensemble_index = 1:bp.raw_data_dimension(4)
+        frame = data(:, :, data_frame_index, ensemble_index);
 
-    if nargout ~= 0
-        images{section_index, ensemble_index, region_index} = ornot.beamformSimpleParameters(bsp, data(:, :, section_index, ensemble_index));
+        % NOTE(DD): Each register holds its own copy of the data, so the first region of each size uploads it
+        for group_index = 1:groupCount
+            groupRegions = find(regionGroups == group_index);
+            for k = 1:numel(groupRegions)
+                region_index = groupRegions(k);
+                region = settings.regions(region_index);
+                pushParameters.voxel_transform = single(region.das_voxel_transform(:));
+
+                upload = [];
+                if k == 1
+                    upload = frame;
+                end
+
+                beamformed = ornot.beamformRegion(uint32(group_index - 1), pushParameters, ...
+                    groupOutputPoints(group_index, :), complexOutput, ...
+                    Data=upload, DataDescriptor=descriptor, ReadBack=nargout ~= 0);
+                if nargout ~= 0
+                    images{data_frame_index, ensemble_index, region_index} = beamformed;
+                end
+            end
+        end
+    end
+end
+end
+
+function pushParameterRegister(parameterSet, registerIndex)
+ok = calllib('ogl_beamformer_lib', 'beamformer_push_parameter_register', parameterSet, registerIndex);
+if ~ok
+    errmsg = calllib('ogl_beamformer_lib', 'beamformer_get_last_error_string');
+    error('ornot:beamform:LibraryError', 'beamformer error: %s', errmsg);
+end
+end
+
+function library = toLibraryParameterSet(parameterSet)
+% Pointer fields are wrapped as libpointers here because a classdef cannot hold them.
+library = struct(parameterSet);
+pointerTypes = struct( ...
+    'transducer_transforms', 'singlePtr', ...
+    'sparse_elements', 'uint16Ptr', ...
+    'channel_mapping', 'uint16Ptr', ...
+    'focus_depths', 'singlePtr', ...
+    'tilting_angles', 'singlePtr', ...
+    'origin_offsets', 'singlePtr', ...
+    'transmit_receive_orientations', 'uint8Ptr');
+fields = fieldnames(pointerTypes);
+for field_index = 1:numel(fields)
+    name = fields{field_index};
+    type = pointerTypes.(name);
+    value = library.(name);
+    if isempty(value)
+        library.(name) = libpointer(type);
     else
-        ornot.beamformSimpleParameters(bsp, data(:, :, section_index));
+        library.(name) = libpointer(type, value);
     end
-end
-
-end
-
-function bsp = updateBspFilter(bsp, bp, section_number)
-arguments (Input)
-    bsp(1,1) OGLBeamformerSimpleParameters
-    bp(1,1) ornot.BeamformParameters
-    section_number(1,1) uint16 = 1;
-end
-arguments (Output)
-    bsp(1,1) OGLBeamformerSimpleParameters
-end
-
-demodulate_shader_index = find(bsp.compute_stages == OGLBeamformerShaderStage.Demodulate);
-
-if ~isempty(demodulate_shader_index)
-    filter_slot = mod(section_number - 1, 4);
-    filter      = ornot.OGLBeamformerFilterForParameters(bp.sampling_frequency, bp.demodulation_frequencies(section_number), bp.emission_parameters{bp.emission_descriptors(section_number)});
-    try
-        assert(calllib('ogl_beamformer_lib', 'beamformer_create_filter', struct(filter), filter_slot, 0));
-    catch ME
-        errmsg = calllib('ogl_beamformer_lib', 'beamformer_get_last_error_string');
-        warning(strcat('beamformer error: ', errmsg));
-        rethrow(ME);
-    end
-
-    bsp.compute_stage_parameters(demodulate_shader_index) = filter_slot;
 end
 end
