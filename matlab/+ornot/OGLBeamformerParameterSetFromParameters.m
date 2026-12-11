@@ -12,8 +12,6 @@ end
 eventCount = double(parameters.receive_event_count);
 
 parameterSet = OGLBeamformerParameterSet;
-parameterSet.acquisition_kind         = parameters.acquisition_kind;
-parameterSet.decode_mode              = parameters.decode_mode;
 parameterSet.sampling_frequency       = parameters.sampling_frequency;
 parameterSet.demodulation_frequency   = parameters.demodulation_frequencies(section_number);
 parameterSet.speed_of_sound           = parameters.speed_of_sound;
@@ -24,7 +22,6 @@ parameterSet.transducer_tile_count    = uint16([1, 1]);
 parameterSet.data_channel_count       = parameters.channel_count;
 parameterSet.receive_event_count      = parameters.receive_event_count;
 parameterSet.sample_count             = parameters.sample_count;
-parameterSet.contrast_mode            = parameters.contrast_mode;
 parameterSet.decimation_rate          = settings.decimation_rate;
 parameterSet.f_number                 = settings.receive_fnumber;
 parameterSet.interpolation_mode       = settings.interpolation_mode;
@@ -32,21 +29,44 @@ parameterSet.reconstruction_flags     = reconstructionFlags(settings);
 parameterSet.input_filter             = inputFilter(parameters, section_number);
 parameterSet.transducer_transforms    = single(reshape(parameters.transducer_transform_matrices(:,:,1), 1, []));
 
+switch parameters.decode_mode
+    case ZBP.DecodeMode.None
+        parameterSet.decode_mode = OGLBeamformerDecodeMode.None;
+    case ZBP.DecodeMode.Hadamard
+        parameterSet.decode_mode = OGLBeamformerDecodeMode.Hadamard;
+    otherwise
+        error('ornot:OGLBeamformerParameterSetFromParameters:UnsupportedDecodeMode', ...
+            'Unsupported decode mode: %s', string(parameters.decode_mode));
+end
+
+switch parameters.contrast_mode
+    case ZBP.ContrastMode.None
+        parameterSet.contrast_mode = OGLBeamformerContrastMode.None;
+    case ZBP.ContrastMode.A1S2
+        parameterSet.contrast_mode = OGLBeamformerContrastMode.A1S2;
+    otherwise
+        error('ornot:OGLBeamformerParameterSetFromParameters:UnsupportedContrastMode', ...
+            'Unsupported contrast mode: %s', string(parameters.contrast_mode));
+end
+
 switch parameters.sampling_mode
     case ZBP.SamplingMode.Standard
         parameterSet.sampling_mode = OGLBeamformerSamplingMode.m4X;
     case ZBP.SamplingMode.Bandpass
         parameterSet.sampling_mode = OGLBeamformerSamplingMode.m2X;
+    otherwise
+        error('ornot:OGLBeamformerParameterSetFromParameters:UnsupportedSamplingMode', ...
+            'Unsupported sampling mode: %s', string(parameters.sampling_mode));
 end
 
 if ~isempty(parameters.emission_descriptors) && ~isempty(parameters.emission_parameters)
     emissionDescriptor = parameters.emission_descriptors(section_number);
     emissionParameters = parameters.emission_parameters{emissionDescriptor};
-    switch class(emissionParameters)
+    switch class(emissionParameters) % TODO(DD): I think we have to use OGLBeamformer.EmissionKind
         case 'ZBP.EmissionSineParameters'
-            parameterSet.emission_parameters.kind = uint32(ZBP.EmissionKind.Sine);
+            parameterSet.emission_parameters.kind = uint32(OGLBeamformerEmissionKind.Sine);
         case 'ZBP.EmissionChirpParameters'
-            parameterSet.emission_parameters.kind = uint32(ZBP.EmissionKind.Chirp);
+            parameterSet.emission_parameters.kind = uint32(OGLBeamformerEmissionKind.Chirp);
         otherwise
             error('ornot:OGLBeamformerParameterSetFromParameters:InvalidParameter', ...
                 "Unsupported EmissionType!");
@@ -73,6 +93,7 @@ pushParameters = OGLBeamformerPushParameters;
 
 switch parameters.acquisition_kind
     case ZBP.AcquisitionKind.RCA_VLS
+        parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.RCA_VLS;
         focalDepths   = parameters.focal_depths(1:eventCount, section_number);
         originOffsets = parameters.origin_offsets(1:eventCount, section_number);
         orientations  = parameters.transmit_receive_orientations(1:eventCount, section_number);
@@ -83,6 +104,7 @@ switch parameters.acquisition_kind
         pushParameters.origin_offset = single(originOffsets(1));
         pushParameters.transmit_receive_orientation = uint16(orientations(1));
     case ZBP.AcquisitionKind.RCA_TPW
+        parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.RCA_TPW;
         tiltingAngles = parameters.tilting_angles(1:eventCount, section_number);
         orientations  = parameters.transmit_receive_orientations(1:eventCount, section_number);
         parameterSet.tilting_angles = single(tiltingAngles.');
@@ -91,7 +113,7 @@ switch parameters.acquisition_kind
         pushParameters.steering_angle = single(tiltingAngles(1));
         pushParameters.transmit_receive_orientation = uint16(orientations(1));
     case ZBP.AcquisitionKind.EPIC_FORCES % TODO: Temporary approximation for visualization purposes.
-        parameterSet.acquisition_kind = ZBP.AcquisitionKind.FORCES;
+        parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.FORCES;
         transmitFoci = parameters.transmit_foci(section_number, :);
         parameterSet.focus_depths = single([transmitFoci.focal_depth]);
         parameterSet.tilting_angles = single([transmitFoci.steering_angle]);
@@ -102,10 +124,22 @@ switch parameters.acquisition_kind
         pushParameters.steering_angle = single(centerFocus.steering_angle);
         pushParameters.transmit_receive_orientation = uint16(centerFocus.transmit_receive_orientation);
     case ZBP.AcquisitionKind.HERO_PA
+        parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.HERO_PA;
         orientation = parameters.acquisition_parameters(section_number).transmit_receive_orientation;
         parameterSet.transmit_receive_orientations = repmat(uint8(orientation), 1, eventCount);
         pushParameters.transmit_receive_orientation = uint16(orientation);
-    otherwise
+    case {ZBP.AcquisitionKind.FORCES, ZBP.AcquisitionKind.UFORCES, ...
+            ZBP.AcquisitionKind.HERCULES, ZBP.AcquisitionKind.UHERCULES}
+        switch parameters.acquisition_kind
+            case ZBP.AcquisitionKind.FORCES
+                parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.FORCES;
+            case ZBP.AcquisitionKind.UFORCES
+                parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.UFORCES;
+            case ZBP.AcquisitionKind.HERCULES
+                parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.HERCULES;
+            case ZBP.AcquisitionKind.UHERCULES
+                parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.UHERCULES;
+        end
         transmitFocus = parameters.acquisition_parameters(section_number).transmit_focus;
         parameterSet.focus_depths = repmat(single(transmitFocus.focal_depth), 1, eventCount);
         parameterSet.tilting_angles = repmat(single(transmitFocus.steering_angle), 1, eventCount);
@@ -115,6 +149,9 @@ switch parameters.acquisition_kind
         pushParameters.steering_angle = single(transmitFocus.steering_angle);
         pushParameters.origin_offset = single(transmitFocus.origin_offset);
         pushParameters.transmit_receive_orientation = uint16(transmitFocus.transmit_receive_orientation);
+    otherwise
+        error('ornot:OGLBeamformerParameterSetFromParameters:UnsupportedAcquisitionKind', ...
+            'Unsupported acquisition kind: %s', string(parameters.acquisition_kind));
 end
 end
 
