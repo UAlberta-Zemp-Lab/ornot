@@ -1,0 +1,47 @@
+inputs = [
+	"../../../submodules/ogl_beamforming/out/ogl_beamformer_lib.h",
+]
+
+imports_file = "ogl_beamformer_lib.inc"
+
+output_folder = "."
+
+package_name = "ornot_ogl_beamformer"
+
+remove_type_prefix = "Beamformer"
+
+bit_setify = {
+	"BeamformerReconstructionFlags" = "BeamformerReconstructionFlag"
+}
+
+struct_field_overrides = {
+	"BeamformerParameterSet.transducer_transforms" = "[^]"
+	"BeamformerParameterSet.sparse_elements" = "[^]"
+	"BeamformerParameterSet.focus_depths" = "[^]"
+	"BeamformerParameterSet.tilting_angles" = "[^]"
+	"BeamformerParameterSet.origin_offsets" = "[^]"
+	"BeamformerParameterSet.transmit_receive_orientations" = "[^]"
+	"BeamformerParameterSet.input_filter_generic_weights" = "[^]"
+	"BeamformerParameterSet.channel_mapping" = "[^]"
+}
+
+procedures_at_end = true
+
+remove_function_prefix = "beamformer_"
+
+procedure_type_overrides = {
+	"beamformer_beamform_data.data" = "[^]byte"
+	"beamformer_beamform_data.out_data" = "[^]byte"
+	"beamformer_push_data_with_compute.data" = "[^]byte"
+	"beamformer_get_last_frames.out_data" = "[^]byte"
+	"beamformer_push_pipeline.shaders" = "[^]"
+	"beamformer_push_pipeline_at.shaders" = "[^]"
+	"beamformer_push_channel_mapping.mapping" = "[^]"
+	"beamformer_push_channel_mapping_at.mapping" = "[^]"
+	"beamformer_push_sparse_elements.elements" = "[^]"
+	"beamformer_push_sparse_elements_at.elements" = "[^]"
+	"beamformer_push_focal_vectors.vectors" = "[^]"
+	"beamformer_push_focal_vectors_at.vectors" = "[^]"
+	"beamformer_push_transmit_receive_orientations.values" = "[^]"
+	"beamformer_push_transmit_receive_orientations_at.values" = "[^]"
+}
