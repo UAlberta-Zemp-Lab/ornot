@@ -4747,9 +4747,15 @@ metagen_emit_matlab_code(MetaContext *ctx, Arena *arena)
 										stream_append_u64(&sb, offset + byte_size - 1);
 										stream_append_str8(&sb, str8(")"));
 										columns[0][row] = arena_stream_commit_and_reset(m->scratch, &sb);
-
+										str8 member_name = s->members[member];
+										if (member_name.length == 0) {
+											MetaEntity *re = ctx->entities.data + type_id;
+											MetaStruct *rs = ctx->struct_infos + re->table.struct_info_id;
+											assert(rs->info.flags & MetaStructFlag_Union);
+											member_name = str8("data");
+										}
 										columns[1][row] = push_str8_from_parts(m->scratch, str8(""), str8("= obj."),
-										                                       s->members[member], str8(".toBytes();"));
+										                                       member_name, str8(".toBytes();"));
 									}
 									offset += s->elements[member] * byte_size;
 								}
@@ -4823,8 +4829,15 @@ metagen_emit_matlab_code(MetaContext *ctx, Arena *arena)
 									b32 ref       = (s->member_flags[member] & MetaBuildStructMemberFlag_ReferenceType) != 0;
 									if (ref && !meta_entity_is_enum(ctx, type_id)) {
 										u32 row = members++;
+										str8 member_name = s->members[member];
+										if (member_name.length == 0) {
+											MetaEntity *re = ctx->entities.data + type_id;
+											MetaStruct *rs = ctx->struct_infos + re->table.struct_info_id;
+											assert(rs->info.flags & MetaStructFlag_Union);
+											member_name = str8("data");
+										}
 										columns[0][row] = push_str8_from_parts(m->scratch, str8(""), str8("out."),
-										                                       s->members[member]);
+										                                       member_name);
 
 										Stream sb = arena_stream(m->scratch);
 										stream_append_str8s(&sb, str8("= " META_NAMESPACE_UPPER "."),
