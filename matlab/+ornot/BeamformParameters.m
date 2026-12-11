@@ -503,6 +503,9 @@ classdef BeamformParameters
             if header.channel_mapping_offset >= 0
                 channel_count = header.channel_count;
                 bp.channel_mapping = typecast(bytes(uint32(header.channel_mapping_offset) + (1:(2*channel_count))), 'uint16');
+                if numel(bp.channel_mapping) == bp.raw_data_dimension(2) / 2
+                    bp.channel_mapping = [bp.channel_mapping; bp.channel_mapping];
+                end
             end
 
             data_frame_count = header.raw_data_dimension(3);
