@@ -1,0 +1,30 @@
+{
+    "$schema": "https://raw.githubusercontent.com/DanielGavin/ols/master/misc/ols.schema.json",
+    "collections": [
+        {
+            "name": "ornot",
+            "path": "odin"
+        }
+    ],
+    "enable_semantic_tokens": true,
+    "enable_document_symbols": true,
+    "enable_document_highlights": true,
+    "enable_references": true,
+    "enable_compiler_semantics": true,
+    "enable_hover": true,
+    "enable_hover_layout": true,
+    "enable_snippets": true,
+    "enable_procedure_snippet": true,
+    "enable_inlay_hints": false,
+    "enable_inlay_hints_params": false,
+    "enable_inlay_hints_default_params": false,
+    "enable_completions": true,
+    "enable_completion_matching": true,
+    "enable_overload_resolution": true,
+    "enable_procedure_context": true,
+    "enable_code_action_invert_if": true,
+    "enable_format": true,
+    "checker_args": "-vet -strict-style -debug",
+    "profile": "",
+    "verbose": true
+}
