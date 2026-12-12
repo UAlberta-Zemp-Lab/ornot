@@ -1374,7 +1374,7 @@ os_make_directory(char *name)
 	mkdir(name, 0770);
 }
 
-#define os_remove_directory(f) os_remove_directory_(AT_FDCWD, (f))
+#define os_remove_directory(arena, f) os_remove_directory_(AT_FDCWD, (f))
 function b32
 os_remove_directory_(s32 base_fd, char *name)
 {
@@ -1649,7 +1649,7 @@ os_make_directory(char *name)
 }
 
 function b32
-os_remove_directory(char *name)
+os_remove_directory(Arena *arena, char *name)
 {
 	w32_find_data find_data[1];
 	char *search = temp_sprintf(".\\%s\\*", name);
@@ -1661,9 +1661,8 @@ os_remove_directory(char *name)
 			if (!str8_equal(str8("."), file_name) && !str8_equal(str8(".."), file_name)) {
 				char *full_path = temp_sprintf("%s" OS_PATH_SEPARATOR "%s", name, find_data->file_name);
 				if (find_data->file_attributes & FILE_ATTRIBUTE_DIRECTORY) {
-					char *wow_w32_is_even_worse_than_POSix = _strdup(full_path);
-					os_remove_directory(wow_w32_is_even_worse_than_POSix);
-					free(wow_w32_is_even_worse_than_POSix);
+					str8 recursive_path = push_str8(arena, str8_from_c_str(full_path));
+					os_remove_directory(arena, (char *)recursive_path.data);
 				} else {
 					DeleteFileA(full_path);
 				}
@@ -4604,13 +4603,13 @@ metagen_emit_matlab_code(MetaContext *ctx, Arena *arena)
 
 	str8 base_directory = str8("matlab" OS_PATH_SEPARATOR "+" META_NAMESPACE_UPPER);
 
-	if (!os_remove_directory((c8 *)base_directory.data))
+	if (!os_remove_directory(arena, (c8 *)base_directory.data))
 		build_fatal("failed to remove directory: %s", (c8 *)base_directory.data);
 
 	os_make_directory((c8 *)base_directory.data);
 
 	if (setjmp(compiler_jmp_buf)) {
-		os_remove_directory((c8 *)base_directory.data);
+		os_remove_directory(arena, (c8 *)base_directory.data);
 		build_log_error("Failed to generate MATLAB Bindings");
 		return 0;
 	}
