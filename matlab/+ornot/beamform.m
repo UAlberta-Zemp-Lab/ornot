@@ -7,6 +7,11 @@ arguments (Output)
     images(:,:,:) cell
 end
 
+if ~ornot.checkBeamformer()
+    error('ornot:beamform:RuntimeError', ...
+        "Could not connect to the beamformer!");
+end
+
 % Allocate Section Count x Ensemble Count x Region Count images
 images_size = [bp.raw_data_dimension(3), bp.raw_data_dimension(4), numel(settings.regions)];
 if nargout ~= 0
