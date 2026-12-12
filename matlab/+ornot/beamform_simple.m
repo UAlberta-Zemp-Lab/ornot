@@ -1,9 +1,5 @@
-ornot.LoadLibraries();
-
-data_folder = "data/260305_MN32-4_Example_Data/";
-
 [selectedFiles, data_folder] = uigetfile( ...
-    fullfile(data_folder, "*.bp"), ...
+    fullfile("data/", "*.bp"), ...
     "Select converted experimental datasets", ...
     "MultiSelect", "off");
 if isequal(selectedFiles, 0)
@@ -12,22 +8,8 @@ end
 data_folder = string(data_folder);
 
 [~, filename, ~] = fileparts(selectedFiles);
-% filename = "260305_MN32-4_Example_Filename_FORCES-Tx-Row";
-% filename = "260305_MN32-4_Example_Filename_FORCES-Tx-Column";
-% filename = "260305_MN32-4_Example_Filename_uFORCES-16-Tx-Row-Chirp-2e-05";
-% filename = "260305_MN32-4_Example_Filename_VLS-128-1deg-Tx-Row-Chirp-2e-05";
-% filename = "260305_MN32-4_Example_Filename_TPW-128-10deg-Tx-Row-Chirp-2e-05";
-% filename = "260305_MN32-4_Example_Filename_uFORCES-16-Tx-Column-Chirp-2e-05";
-% filename = "260305_MN32-4_Example_Filename_OPTIMUS-9Angles-Tx-Row-Chirp-2e-05";
-% filename = "260305_MN32-4_Example_Filename_VLS-128-1deg-Tx-Column-Chirp-2e-05";
-% filename = "260305_MN32-4_Example_Filename_FORCES-Walking-8-Tx-Row-Chirp-2e-05";
-% filename = "260305_MN32-4_Example_Filename_TPW-128-10deg-Tx-Column-Chirp-2e-05";
-% filename = "260305_MN32-4_Example_Filename_OPTIMUS-9Angles-Tx-Column-Chirp-2e-05";
-% filename = "260305_MN32-4_Example_Filename_FORCES-Walking-8-Tx-Column-Chirp-2e-05";
-% filename = "260305_MN32-4_Example_Filename_uFORCES-16-Walking-8-Tx-Row-Chirp-2e-05";
-% filename = "260305_MN32-4_Example_Filename_uFORCES-16-Walking-8-Tx-Column-Chirp-2e-05";
-% filename = "260305_MN32-4_Example_Filename_HERCULES-Diverging-DepthRatio-0.5-Tx-Row-Chirp-2e-05";
-% filename = "260305_MN32-4_Example_Filename_HERCULES-Diverging-DepthRatio-0.5-Tx-Column-Chirp-2e-05";
+
+ornot.LoadLibraries();
 
 lateral_extent = 50e-3 * [-1, 1];
 axial_extent   = 1e-3  * [20, 100];
