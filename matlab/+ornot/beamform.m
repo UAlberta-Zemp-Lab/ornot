@@ -41,6 +41,9 @@ descriptor = OGLBeamformerDataDescriptor;
 descriptor.layout        = OGLBeamformerDataLayout.RawBuffer;
 descriptor.kind          = dataKind;
 descriptor.contrast_mode = bp.contrast_mode;
+if bitand(bp.contrast_data_flags, uint32(ZBP.ContrastDataFlags.Reduced)) ~= 0
+    descriptor.contrast_mode = ZBP.ContrastMode.None;
+end
 descriptor.dimensions    = bp.raw_data_dimension;
 descriptor.dimensions(3:4) = 1;
 
