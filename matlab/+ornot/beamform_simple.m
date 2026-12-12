@@ -49,11 +49,6 @@ settings.interpolation_mode = OGLBeamformerInterpolationMode.Cubic;
 settings.receive_fnumber = 0;
 settings.coherency_weighting = false;
 settings.decimation_rate = 1;
-settings.compute_stages = [
-    OGLBeamformerShaderStage.Demodulate, ...
-    OGLBeamformerShaderStage.Decode, ...
-    OGLBeamformerShaderStage.DAS
-    ];
 
 imageCells = ornot.beamform(bp, settings);
 

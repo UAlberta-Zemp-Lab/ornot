@@ -891,5 +891,30 @@ this in practice we could not predict how they should be stored. A
 future revision could handle them better once we have more
 examples available.
 
+### Version 3
+
+#### Element Counts (V3)
+
+Versions 2-3 don't store the number of elements in both directions,
+and instead use the channel count as a surrogate. This is fine when
+a sequence only uses a single receive orientation, but causes
+problems when both orientations are used. Notably, the length and
+the interpretation of the channel mapping becomes ambiguous; and
+this information if also required for certain uses of tiled arrays.
+For V2 or V3 files it can be assumed that the element count is the 
+same in both directions. If there is no channel mapping, then the 
+mapping can be assumed to be 0..<`raw_data_dimension[1]`. Any
+channel mapping read from a file where
+`len(channel_mapping) == channel_count == raw_data_dimension[1] / 2` 
+can have its contents duplicated to satisfy the requirement
+`len(channel_mapping) == raw_data_dimension[1]`. 
+
+#### Non-Square Arrays
+
+As the previous section implies, receiving with multiple orientations
+or performing tiled imaging is not supported for non-square arrays
+where the row count does not equal the column count.
+
+
 [Magic value]: https://en.wikipedia.org/wiki/List_of_file_signatures
 [C header]: ../c/generated/zemp_bp.h

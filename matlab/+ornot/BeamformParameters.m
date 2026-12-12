@@ -405,8 +405,8 @@ classdef BeamformParameters
                 case {ZBP.AcquisitionKind.RCA_VLS, ZBP.AcquisitionKind.RCA_TPW}
                     receive_count = bpV1.receive_event_count;
                     bp.focal_depths = reshape(bpV1.focal_depths(1:receive_count), [], 1);
-                    bp.origin_offsets = zeros(size(bp.focal_depths), 'single');
                     bp.tilting_angles = reshape(bpV1.steering_angles(1:receive_count), [], 1);
+                    bp.origin_offsets = bp.focal_depths .* sind(bp.tilting_angles); % Needed for V1 VLS
                     bp.transmit_receive_orientations = repmat(uint8(bpV1.transmit_mode), size(bp.focal_depths));
                 case {ZBP.AcquisitionKind.UHERCULES}
                     acquisition_parameters = ZBP.uHERCULESParameters;
@@ -503,6 +503,9 @@ classdef BeamformParameters
             if header.channel_mapping_offset >= 0
                 channel_count = header.channel_count;
                 bp.channel_mapping = typecast(bytes(uint32(header.channel_mapping_offset) + (1:(2*channel_count))), 'uint16');
+                if numel(bp.channel_mapping) == bp.raw_data_dimension(2) / 2
+                    bp.channel_mapping = [bp.channel_mapping; bp.channel_mapping];
+                end
             end
 
             data_frame_count = header.raw_data_dimension(3);
