@@ -5429,6 +5429,7 @@ build_zstd(Arena *arena, Options *options)
 		#undef X
 
 		CommandList cc = cmd_base(arena, options);
+		if (!is_msvc) cmd_append(arena, &cc, "-Wno-unused-function");
 		result = build_static_library(arena, cc, lib, srcs, outs, countof(srcs));
 	}
 	return result;
