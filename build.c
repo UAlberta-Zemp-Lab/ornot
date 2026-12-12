@@ -149,8 +149,12 @@ typedef u64      uptr;
 #define MB(a)   ((u64)(a) << 20ULL)
 #define KB(a)   ((u64)(a) << 10ULL)
 
+// Length-prefixed string
+// NOTE(DD): the strings still always have a null 
+// termination byte at the end, past the length
 typedef struct {s64 length; u8 *data;} str8;
 #define str8(s) (str8){.length = (s64)sizeof(s) - 1, .data = (u8 *)s}
+// Compile-Time String
 #define str8_comp(s) {sizeof(s) - 1, (u8 *)s}
 
 ///////////////////
@@ -754,6 +758,7 @@ da_reserve_(Arena *a, void *data, da_count *capacity, da_count needed, u64 align
 	return data;
 }
 
+// NOTE(DD): Performs no allocation or copy
 function str8
 str8_from_c_str(char *c_str)
 {
@@ -781,7 +786,8 @@ str8_contains(str8 s, u8 byte)
 	return result;
 }
 
-/* NOTE(rnp): returns < 0 if byte is not found */
+// Searches for byte starting from end of string
+// NOTE(rnp): returns < 0 if byte is not found
 function s64
 str8_scan_backwards(str8 s, u8 byte)
 {
@@ -790,6 +796,8 @@ str8_scan_backwards(str8 s, u8 byte)
 	return result;
 }
 
+// removes `cut` bytes from the beginning of the string
+// NOTE(DD): performs no deallocation
 function str8
 str8_cut_head(str8 s, s64 cut)
 {
@@ -801,6 +809,7 @@ str8_cut_head(str8 s, s64 cut)
 	return result;
 }
 
+// Allocates backing buffer for str8 in arena
 function str8
 str8_alloc(Arena *a, s64 length)
 {
@@ -808,6 +817,7 @@ str8_alloc(Arena *a, s64 length)
 	return result;
 }
 
+// Joins multiple str8 parts. Final str8 Backing buffer allocated in arena
 #define push_str8_from_parts(a, j, ...) push_str8_from_parts_((a), (j), arg_list(str8, __VA_ARGS__))
 function str8
 push_str8_from_parts_(Arena *arena, str8 joiner, str8 *parts, s64 count)
@@ -832,6 +842,7 @@ push_str8_from_parts_(Arena *arena, str8 joiner, str8 *parts, s64 count)
 	return result;
 }
 
+// Copies string into arena
 function str8
 push_str8(Arena *a, str8 str)
 {
@@ -1649,7 +1660,7 @@ os_remove_directory(char *name)
 			if (!str8_equal(str8("."), file_name) && !str8_equal(str8(".."), file_name)) {
 				char *full_path = temp_sprintf("%s" OS_PATH_SEPARATOR "%s", name, find_data->file_name);
 				if (find_data->file_attributes & FILE_ATTRIBUTE_DIRECTORY) {
-					char *wow_w32_is_even_worse_than_POSix = strdup(full_path);
+					char *wow_w32_is_even_worse_than_POSix = _strdup(full_path);
 					os_remove_directory(wow_w32_is_even_worse_than_POSix);
 					free(wow_w32_is_even_worse_than_POSix);
 				} else {
@@ -1955,7 +1966,10 @@ function void
 cmd_pdb(Arena *a, CommandList *cmd, char *name)
 {
 	if (is_w32 && is_clang) {
-		cmd_append(a, cmd, "-fuse-ld=lld", "-g", "-gcodeview", "-Wl,--pdb=");
+		Stream sb = arena_stream(a);
+		stream_append_str8s(&sb, str8("-Wl,/pdb:"), str8_from_c_str(name), str8(".pdb"));
+		char *pdb = (char *)arena_stream_commit_zero(a, &sb).data;
+		cmd_append(a, cmd, "-fuse-ld=lld", "-g", "-gcodeview", pdb);
 	} else if (is_msvc) {
 		Stream sb = arena_stream(a);
 		stream_append_str8s(&sb, str8("-PDB:"), str8_from_c_str(name), str8(".pdb"));
@@ -2482,7 +2496,7 @@ meta_parser_token_name(MetaParser *p, MetaParseToken t)
 		META_PARSE_TOKEN_LIST
 		#undef X
 	};
-	if (t >= 0 && t < countof(names))  result = names[t];
+	if (t >= 0 && (u64)t < countof(names))  result = names[t];
 	if (t == MetaParseToken_String)    result = p->u.string;
 	if (t == MetaParseToken_RawString) result = (str8){.data = p->u.string.data - 1, .length = p->u.string.length + 1};
 	return result;
@@ -4329,9 +4343,16 @@ meta_push_struct_body(MetaContext *ctx, MetaprogramContext *m, MetaEntity *struc
 							stream_append_str8s(&sb, p.str_element_prefix, ctx->entity_names.data[s->elements[member]]);
 							if (enum_count) stream_append_str8(&sb, str8("_Count"));
 						} else {
-							if (p.element_count_style == MetaPushStructStyle_MATLAB)
-								stream_append_str8(&sb, str8("1,"));
-							stream_append_u64(&sb, resolved_element_count);
+							if (p.element_count_style == MetaPushStructStyle_MATLAB) {
+								if (!type_reference && type_id == MetaKind_M4)
+									stream_append_str8(&sb, str8("4,4"));
+								else {
+									stream_append_str8(&sb, str8("1,"));
+									stream_append_u64(&sb, resolved_element_count);
+								}
+							} else {
+								stream_append_u64(&sb, resolved_element_count);
+							}
 						}
 						stream_append_str8(&sb, elements_count_close[p.layout_style]);
 						columns[name_column[p.layout_style]][row] = arena_stream_commit_and_reset(m->scratch, &sb);
@@ -4342,6 +4363,8 @@ meta_push_struct_body(MetaContext *ctx, MetaprogramContext *m, MetaEntity *struc
 
 				// NOTE(rnp): type column
 				{
+					u32 resolved_element_count = meta_struct_member_elements(ctx, s, member);
+					
 					read_only local_persist s32 type_column[MetaPushStructStyle_Count] = {
 						[MetaPushStructStyle_C]      = 0,
 						[MetaPushStructStyle_MATLAB] = 1,
@@ -4364,6 +4387,11 @@ meta_push_struct_body(MetaContext *ctx, MetaprogramContext *m, MetaEntity *struc
 							stream_append_str8(&sb, p.base_types[meta_entity_enum_base_kind(ctx, type_id)]);
 							if (p.layout_style == MetaPushStructStyle_MATLAB)
 								stream_append_str8(&sb, str8(" % "));
+						} else if (meta_entity_is_enum(ctx, type_id) && resolved_element_count > 1 
+							&& p.layout_style == MetaPushStructStyle_C) {
+							// Note(DD): matlab's c api cannot read c headers with 
+							// fixed-sized arrays of enumerations
+							stream_append_str8(&sb, p.base_types[meta_entity_enum_base_kind(ctx, type_id)]);
 						} else {
 							if (p.layout_style == MetaPushStructStyle_MATLAB) {
 								// NOTE(rnp): matlab has really broken requirements around sub structures
@@ -4730,9 +4758,15 @@ metagen_emit_matlab_code(MetaContext *ctx, Arena *arena)
 										stream_append_u64(&sb, offset + byte_size - 1);
 										stream_append_str8(&sb, str8(")"));
 										columns[0][row] = arena_stream_commit_and_reset(m->scratch, &sb);
-
+										str8 member_name = s->members[member];
+										if (member_name.length == 0) {
+											MetaEntity *re = ctx->entities.data + type_id;
+											MetaStruct *rs = ctx->struct_infos + re->table.struct_info_id;
+											assert(rs->info.flags & MetaStructFlag_Union);
+											member_name = str8("data");
+										}
 										columns[1][row] = push_str8_from_parts(m->scratch, str8(""), str8("= obj."),
-										                                       s->members[member], str8(".toBytes();"));
+										                                       member_name, str8(".toBytes();"));
 									}
 									offset += s->elements[member] * byte_size;
 								}
@@ -4806,8 +4840,15 @@ metagen_emit_matlab_code(MetaContext *ctx, Arena *arena)
 									b32 ref       = (s->member_flags[member] & MetaBuildStructMemberFlag_ReferenceType) != 0;
 									if (ref && !meta_entity_is_enum(ctx, type_id)) {
 										u32 row = members++;
+										str8 member_name = s->members[member];
+										if (member_name.length == 0) {
+											MetaEntity *re = ctx->entities.data + type_id;
+											MetaStruct *rs = ctx->struct_infos + re->table.struct_info_id;
+											assert(rs->info.flags & MetaStructFlag_Union);
+											member_name = str8("data");
+										}
 										columns[0][row] = push_str8_from_parts(m->scratch, str8(""), str8("out."),
-										                                       s->members[member]);
+										                                       member_name);
 
 										Stream sb = arena_stream(m->scratch);
 										stream_append_str8s(&sb, str8("= " META_NAMESPACE_UPPER "."),
@@ -4928,14 +4969,16 @@ metagen_emit_python_code(MetaContext *ctx, Arena *arena)
 					for (u32 entry = 0; entry < s->info.member_count; entry++) {
 						b32 ref     = s->member_flags[entry] & MetaBuildStructMemberFlag_ReferenceType;
 						b32 is_enum = ref && meta_entity_is_enum(ctx, s->type_ids[entry]);
+						u32 elements = s->elements[entry];
+						if (!ref && !is_enum) elements *= meta_kind_elements[s->type_ids[entry]];
 						meta_push(m, str8(", "));
 						meta_push(m, s->members[entry], str8("="));
-						if (s->elements[entry] > 1) meta_push(m, str8("["));
+						if (elements > 1) meta_push(m, str8("["));
 						meta_push(m, (ref && !is_enum) ? str8("None") : str8("0"));
-						if (s->elements[entry] > 1) {
+						if (elements > 1) {
 							// wtf is this syntax
 							meta_push(m, str8("] * "));
-							meta_push_u64(m, s->elements[entry]);
+							meta_push_u64(m, elements);
 						}
 					}
 					meta_end_line(m, str8("):"));
@@ -4975,10 +5018,12 @@ metagen_emit_python_code(MetaContext *ctx, Arena *arena)
 							s32 id        = s->type_ids[entry];
 							b32 ref       = (s->member_flags[entry] & MetaBuildStructMemberFlag_ReferenceType) != 0;
 							b32 is_enum   = ref && meta_entity_is_enum(ctx, id);
+							u32 elements  = s->elements[entry];
+							if (!ref && !is_enum) elements *= meta_kind_elements[id];
 							if (!ref || meta_entity_is_enum(ctx, id)) {
 								MetaKind kind = is_enum ? meta_entity_enum_base_kind(ctx, id): id;
 								stream_append_str8(&sb, str8("struct.unpack_from('<"));
-								stream_append_u64(&sb, s->elements[entry]);
+								stream_append_u64(&sb, elements);
 								stream_append_str8s(&sb, meta_kind_python_struct_types[kind], str8("',"));
 
 								columns[1][entry] = arena_stream_commit_and_reset(m->scratch, &sb);
@@ -4986,7 +5031,7 @@ metagen_emit_python_code(MetaContext *ctx, Arena *arena)
 								stream_append_u64(&sb, offset);
 								stream_append_str8(&sb, str8(")"));
 
-								if (s->elements[entry] == 1)
+								if (elements == 1)
 									stream_append_str8(&sb, str8("[0]"));
 
 								columns[2][entry] = arena_stream_commit_and_reset(m->scratch, &sb);
@@ -5025,6 +5070,7 @@ metagen_emit_python_code(MetaContext *ctx, Arena *arena)
 							b32 is_enum   = ref && meta_entity_is_enum(ctx, id);
 
 							u64  elements = (ref && !is_enum) ? byte_size : s->elements[entry];
+							if (!ref && !is_enum) elements *= meta_kind_elements[id];
 							str8 type     = is_enum ? meta_kind_python_struct_types[meta_entity_enum_base_kind(ctx, id)]
 							                        : ref ? meta_kind_python_struct_types[MetaKind_U8]
 							                              : meta_kind_python_struct_types[id];
@@ -5038,7 +5084,7 @@ metagen_emit_python_code(MetaContext *ctx, Arena *arena)
 							stream_append_str8(&sb, str8(","));
 							columns[1][entry] = arena_stream_commit_and_reset(m->scratch, &sb);
 
-							stream_append_str8s(&sb, ((ref && !is_enum) || s->elements[entry] > 1) ? str8("*") : str8(" "),
+							stream_append_str8s(&sb, ((ref && !is_enum) || elements > 1) ? str8("*") : str8(" "),
 							                    str8("self."), s->members[entry]);
 							if (ref && !is_enum) stream_append_str8(&sb, str8(".to_bytes()"));
 							columns[2][entry] = arena_stream_commit_and_reset(m->scratch, &sb);
@@ -5296,15 +5342,16 @@ metagen_load_context(Arena *arena, char *filename)
 						} else {
 							MetaStruct *sub_struct = ctx->struct_infos + ref->table.struct_info_id;
 							if (sub_struct->info.size != (u32)-1) {
-								member_size = sub_struct->info.size * elements;
+								member_size = sub_struct->info.size;
 							} else {
 								size = (u32)-1;
 								break;
 							}
 						}
 					} else {
-						member_size = meta_kind_byte_sizes[s->type_ids[member]] * elements;
+						member_size = meta_kind_byte_sizes[s->type_ids[member]];
 					}
+					member_size *= elements;
 					size = is_union ? Max(size, member_size) : size + member_size;
 				}
 				if (size != (u32)-1)
