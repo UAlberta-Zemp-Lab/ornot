@@ -62,7 +62,7 @@ for data_frame_index = 1:bp.raw_data_dimension(3)
 
     for group_index = 1:groupCount
         parameterSet.output_points(1:3) = groupOutputPoints(group_index, :);
-        pushParameterRegister(toLibraryParameterSet(parameterSet), uint32(group_index - 1));
+        pushParameterRegister(struct(parameterSet), uint32(group_index - 1));
     end
 
     for ensemble_index = 1:bp.raw_data_dimension(4)
@@ -98,29 +98,5 @@ ok = calllib('ogl_beamformer_lib', 'beamformer_push_parameter_register', paramet
 if ~ok
     errmsg = calllib('ogl_beamformer_lib', 'beamformer_get_last_error_string');
     error('ornot:beamform:LibraryError', 'beamformer error: %s', errmsg);
-end
-end
-
-function library = toLibraryParameterSet(parameterSet)
-% Pointer fields are wrapped as libpointers here because a classdef cannot hold them.
-library = struct(parameterSet);
-pointerTypes = struct( ...
-    'transducer_transforms', 'singlePtr', ...
-    'sparse_elements', 'uint16Ptr', ...
-    'channel_mapping', 'uint16Ptr', ...
-    'focus_depths', 'singlePtr', ...
-    'tilting_angles', 'singlePtr', ...
-    'origin_offsets', 'singlePtr', ...
-    'transmit_receive_orientations', 'uint8Ptr');
-fields = fieldnames(pointerTypes);
-for field_index = 1:numel(fields)
-    name = fields{field_index};
-    type = pointerTypes.(name);
-    value = library.(name);
-    if isempty(value)
-        library.(name) = libpointer(type);
-    else
-        library.(name) = libpointer(type, value);
-    end
 end
 end
