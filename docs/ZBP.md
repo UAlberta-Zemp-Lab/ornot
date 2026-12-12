@@ -238,27 +238,34 @@ the parameters file may be higher than what the code was
 originally written to handle but the file may not use any of the
 additions to that minor revision.
 
-### Header Version 3
+
+### Header Version 4
+
+Version 4 replaces the implicit raw-data dimensions from Version 3 with
+explicit counts and acquisition precedence in the header. The
+`data_layout_offset` refers only to the kind-specific layout parameters:
 
 ```c
-typedef struct ZBP_HeaderV3 {
+typedef struct ZBP_HeaderV4 {
 	uint64_t                magic;
 	uint32_t                major;
 	uint32_t                minor;
-	uint32_t                raw_data_dimension[4];
 	uint64_t                raw_data_size;
 	int32_t                 raw_data_offset;
-	ZBP_DataKind            raw_data_kind;
 	ZBP_DataCompressionKind raw_data_compression_kind;
-	int32_t                 raw_data_layout_offset;
+	ZBP_DataKind            raw_data_kind;
+	ZBP_DataLayoutKind      data_layout_kind;
+	int32_t                 data_layout_offset;
+	uint32_t                element_count[2];
+	ZBP_LayoutPrecedence    acquisition_precedence[4];
+	uint32_t                sample_count;
+	uint32_t                receive_event_count;
+	uint32_t                data_frame_count;
+	uint32_t                ensemble_count;
 	ZBP_DecodeMode          decode_mode;
 	ZBP_SamplingMode        sampling_mode;
 	float                   sampling_frequency;
 	float                   speed_of_sound;
-	int32_t                 channel_mapping_offset;
-	uint32_t                sample_count;
-	uint32_t                channel_count;
-	uint32_t                receive_event_count;
 	uint32_t                transducer_tile_count[2];
 	float                   transducer_element_pitch[2];
 	float                   group_acquisition_time;
@@ -275,8 +282,17 @@ typedef struct ZBP_HeaderV3 {
 	uint32_t                string_count;
 	int32_t                 string_table_offset;
 	int32_t                 format_extension_offset;
-} ZBP_HeaderV3;
+} ZBP_HeaderV4;
 ```
+
+<!-- TODO(DD): Finish explanation -->
+`data_layout_offset` points to the parameter structure selected by
+`data_layout_kind` (for example, `ZBP_BlockDataLayoutParameters` or
+`ZBP_VsxPageSetDataLayoutParameters`). The layout kind, element counts,
+acquisition counts, and acquisition precedence are carried directly in the
+header; there is no separate `DataLayout` structure. For each acquisition,
+the receive orientation in its acquisition parameters selects the matching
+entry in `element_count` to determine its channel count.
 
 Base structure defining the layout of Version 3 of the binary
 parameters file. All `*_offset` parameters represent an offset
@@ -329,46 +345,10 @@ file.
 An offset to an data layout parameters structure. Currently a
 placeholder, must be -1.
 
-#### `decode_mode`
+#### `element_count`
 
-A [Decode Mode](#decode-mode) describing the way the binary data
-associated with this parameters file should be decoded.
-
-#### `sampling_mode`
-
-A [Sampling Mode](#sampling-mode) describing the way the binary
-data associated with this parameters file was sampled.
-
-#### `sampling_frequency` [Hz]
-
-The sampling rate in Hz that the binary data associated with this
-parameters file was captured at.
-
-#### `speed_of_sound` [m/s]
-
-The nominal speed of sound in m/s at which to process the binary
-data associated with this parameters file.
-
-#### `channel_mapping_offset` (Optional)
-
-An offset to an array of `int16_t` integers representing the
-channel mapping which should be applied to the binary data
-associated with this parameters file. If it is not present it is
-assumed that the channels are already sorted. The length of the
-mapping is provided by the [`channel_count`](#channel_count).
-
-#### `sample_count`
-
-The number of samples in the binary data associated with this
-parameters file.
-
-#### `channel_count`
-
-The number of receive channels in the binary data associated with
-this parameters file. It may mismatch the Data Channels in the
-[`raw_data_dimension`](#raw_data_dimension) in which case the
-channel mapping must be used to determine which channels are
-non-zero.
+The number of elements on the transducer in the Row & Column
+directions.
 
 #### `receive_event_count`
 
@@ -486,6 +466,14 @@ without adding another field to the header. The structure and its
 interpretation must be defined by the corresponding format version;
 there is no common payload layout, use with caution. This offset 
 can be -1 when no extension is present.
+
+### Header Version 3
+
+Version 3 contains the following differences from Version 4:
+
+* `raw_data_layout_offset` is unused. The data layout is always VsxPageSet
+* No `element_count`
+* `raw_data_dimensions` instead of `data_frame_count` or `ensemble_count`, and the details in `raw_data_layout_offset`.
 
 ### Header Version 2
 
