@@ -1,6 +1,6 @@
-function [parameterSet, pushParameters] = OGLBeamformerParameterSetFromParameters(parameters, settings, section_number)
+function [parameterSet, pushParameters] = OGLBeamformerParameterSetFromParameters(bp, settings, section_number)
 arguments (Input)
-    parameters(1,1)     ornot.BeamformParameters
+    bp(1,1)     ornot.BeamformParameters
     settings(1,1)       ornot.BeamformSettings
     section_number(1,1) uint16
 end
@@ -9,59 +9,59 @@ arguments (Output)
     pushParameters(1,1) OGLBeamformerPushParameters
 end
 
-eventCount = double(parameters.receive_event_count);
+eventCount = double(bp.receive_event_count);
 
 parameterSet = OGLBeamformerParameterSet;
-parameterSet.sampling_frequency       = parameters.sampling_frequency;
-parameterSet.demodulation_frequency   = parameters.demodulation_frequencies(section_number);
-parameterSet.speed_of_sound           = parameters.speed_of_sound;
-parameterSet.time_offset              = parameters.time_delays(section_number);
-parameterSet.transducer_element_pitch = parameters.transducer_element_pitch;
-parameterSet.transducer_channel_count = uint16([parameters.channel_count, parameters.channel_count]);
+parameterSet.sampling_frequency       = bp.sampling_frequency;
+parameterSet.demodulation_frequency   = bp.demodulation_frequencies(section_number);
+parameterSet.speed_of_sound           = bp.speed_of_sound;
+parameterSet.time_offset              = bp.time_delays(section_number);
+parameterSet.transducer_element_pitch = bp.transducer_element_pitch;
+parameterSet.transducer_channel_count = uint16([bp.channel_count, bp.channel_count]);
 parameterSet.transducer_tile_count    = uint16([1, 1]);
-parameterSet.data_channel_count       = parameters.channel_count;
-parameterSet.receive_event_count      = parameters.receive_event_count;
-parameterSet.sample_count             = parameters.sample_count;
+parameterSet.data_channel_count       = bp.channel_count;
+parameterSet.receive_event_count      = bp.receive_event_count;
+parameterSet.sample_count             = bp.sample_count;
 parameterSet.decimation_rate          = settings.decimation_rate;
 parameterSet.f_number                 = settings.receive_fnumber;
 parameterSet.interpolation_mode       = settings.interpolation_mode;
 parameterSet.reconstruction_flags     = reconstructionFlags(settings);
-parameterSet.input_filter             = inputFilter(parameters, section_number);
-parameterSet.transducer_transforms    = single(reshape(parameters.transducer_transform_matrices(:,:,1), 1, []));
+parameterSet.input_filter             = inputFilter(bp, section_number);
+parameterSet.transducer_transforms    = single(reshape(bp.transducer_transform_matrices(:,:,1), 1, []));
 
-switch parameters.decode_mode
+switch bp.decode_mode
     case ZBP.DecodeMode.None
         parameterSet.decode_mode = OGLBeamformerDecodeMode.None;
     case ZBP.DecodeMode.Hadamard
         parameterSet.decode_mode = OGLBeamformerDecodeMode.Hadamard;
     otherwise
         error('ornot:OGLBeamformerParameterSetFromParameters:UnsupportedDecodeMode', ...
-            'Unsupported decode mode: %s', string(parameters.decode_mode));
+            'Unsupported decode mode: %s', string(bp.decode_mode));
 end
 
-switch parameters.contrast_mode
+switch bp.contrast_mode
     case ZBP.ContrastMode.None
         parameterSet.contrast_mode = OGLBeamformerContrastMode.None;
     case ZBP.ContrastMode.A1S2
         parameterSet.contrast_mode = OGLBeamformerContrastMode.A1S2;
     otherwise
         error('ornot:OGLBeamformerParameterSetFromParameters:UnsupportedContrastMode', ...
-            'Unsupported contrast mode: %s', string(parameters.contrast_mode));
+            'Unsupported contrast mode: %s', string(bp.contrast_mode));
 end
 
-switch parameters.sampling_mode
+switch bp.sampling_mode
     case ZBP.SamplingMode.Standard
         parameterSet.sampling_mode = OGLBeamformerSamplingMode.m4X;
     case ZBP.SamplingMode.Bandpass
         parameterSet.sampling_mode = OGLBeamformerSamplingMode.m2X;
     otherwise
         error('ornot:OGLBeamformerParameterSetFromParameters:UnsupportedSamplingMode', ...
-            'Unsupported sampling mode: %s', string(parameters.sampling_mode));
+            'Unsupported sampling mode: %s', string(bp.sampling_mode));
 end
 
-if ~isempty(parameters.emission_descriptors) && ~isempty(parameters.emission_parameters)
-    emissionDescriptor = parameters.emission_descriptors(section_number);
-    emissionParameters = parameters.emission_parameters{emissionDescriptor};
+if ~isempty(bp.emission_descriptors) && ~isempty(bp.emission_parameters)
+    emissionDescriptor = bp.emission_descriptors(section_number);
+    emissionParameters = bp.emission_parameters{emissionDescriptor};
     switch class(emissionParameters)
         case 'ZBP.EmissionSineParameters'
             parameterSet.emission_parameters.kind = uint32(OGLBeamformerEmissionKind.Sine);
@@ -74,16 +74,16 @@ if ~isempty(parameters.emission_descriptors) && ~isempty(parameters.emission_par
     parameterSet.emission_parameters.data = emissionParameters.toBytes();
 end
 
-if ~isempty(parameters.channel_mapping)
-    channelMapping = parameters.channel_mapping(1:parameters.raw_data_dimension(2));
+if ~isempty(bp.channel_mapping)
+    channelMapping = bp.channel_mapping(1:bp.raw_data_dimension(2));
 else
-    channelMapping = 0:(parameters.raw_data_dimension(2) - 1);
+    channelMapping = 0:(bp.raw_data_dimension(2) - 1);
 end
 parameterSet.channel_mapping = uint16(channelMapping(:).');
 
-if ~isempty(parameters.sparse_elements)
-    sparse = reshape(parameters.sparse_elements, ...
-        parameters.receive_event_count - 1, parameters.raw_data_dimension(3));
+if ~isempty(bp.sparse_elements)
+    sparse = reshape(bp.sparse_elements, ...
+        bp.receive_event_count - 1, bp.raw_data_dimension(3));
     parameterSet.sparse_elements = uint16(sparse(:, section_number).');
 else
     parameterSet.sparse_elements = [];
@@ -91,12 +91,12 @@ end
 
 pushParameters = OGLBeamformerPushParameters;
 
-switch parameters.acquisition_kind
+switch bp.acquisition_kind
     case ZBP.AcquisitionKind.RCA_VLS
         parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.RCA_VLS;
-        focalDepths   = parameters.focal_depths(1:eventCount, section_number);
-        originOffsets = parameters.origin_offsets(1:eventCount, section_number);
-        orientations  = parameters.transmit_receive_orientations(1:eventCount, section_number);
+        focalDepths   = bp.focal_depths(1:eventCount, section_number);
+        originOffsets = bp.origin_offsets(1:eventCount, section_number);
+        orientations  = bp.transmit_receive_orientations(1:eventCount, section_number);
         parameterSet.focus_depths = single(focalDepths.');
         parameterSet.origin_offsets = single(originOffsets.');
         parameterSet.transmit_receive_orientations = uint8(orientations.');
@@ -105,8 +105,8 @@ switch parameters.acquisition_kind
         pushParameters.transmit_receive_orientation = uint16(orientations(1));
     case ZBP.AcquisitionKind.RCA_TPW
         parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.RCA_TPW;
-        tiltingAngles = parameters.tilting_angles(1:eventCount, section_number);
-        orientations  = parameters.transmit_receive_orientations(1:eventCount, section_number);
+        tiltingAngles = bp.tilting_angles(1:eventCount, section_number);
+        orientations  = bp.transmit_receive_orientations(1:eventCount, section_number);
         parameterSet.tilting_angles = single(tiltingAngles.');
         parameterSet.transmit_receive_orientations = uint8(orientations.');
         pushParameters.focus_depth = single(Inf);
@@ -114,7 +114,7 @@ switch parameters.acquisition_kind
         pushParameters.transmit_receive_orientation = uint16(orientations(1));
     case ZBP.AcquisitionKind.EPIC_FORCES % TODO: Temporary approximation for visualization purposes.
         parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.FORCES;
-        transmitFoci = parameters.transmit_foci(section_number, :);
+        transmitFoci = bp.transmit_foci(section_number, :);
         parameterSet.focus_depths = single([transmitFoci.focal_depth]);
         parameterSet.tilting_angles = single([transmitFoci.steering_angle]);
         parameterSet.origin_offsets = zeros(1, eventCount, 'single');
@@ -125,12 +125,12 @@ switch parameters.acquisition_kind
         pushParameters.transmit_receive_orientation = uint16(centerFocus.transmit_receive_orientation);
     case ZBP.AcquisitionKind.HERO_PA
         parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.HERO_PA;
-        orientation = parameters.acquisition_parameters(section_number).transmit_receive_orientation;
+        orientation = bp.acquisition_parameters(section_number).transmit_receive_orientation;
         parameterSet.transmit_receive_orientations = repmat(uint8(orientation), 1, eventCount);
         pushParameters.transmit_receive_orientation = uint16(orientation);
     case {ZBP.AcquisitionKind.FORCES, ZBP.AcquisitionKind.UFORCES, ...
             ZBP.AcquisitionKind.HERCULES, ZBP.AcquisitionKind.UHERCULES}
-        switch parameters.acquisition_kind
+        switch bp.acquisition_kind
             case ZBP.AcquisitionKind.FORCES
                 parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.FORCES;
             case ZBP.AcquisitionKind.UFORCES
@@ -140,7 +140,7 @@ switch parameters.acquisition_kind
             case ZBP.AcquisitionKind.UHERCULES
                 parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.UHERCULES;
         end
-        transmitFocus = parameters.acquisition_parameters(section_number).transmit_focus;
+        transmitFocus = bp.acquisition_parameters(section_number).transmit_focus;
         parameterSet.focus_depths = repmat(single(transmitFocus.focal_depth), 1, eventCount);
         parameterSet.tilting_angles = repmat(single(transmitFocus.steering_angle), 1, eventCount);
         parameterSet.origin_offsets = repmat(single(transmitFocus.origin_offset), 1, eventCount);
@@ -151,7 +151,7 @@ switch parameters.acquisition_kind
         pushParameters.transmit_receive_orientation = uint16(transmitFocus.transmit_receive_orientation);
     otherwise
         error('ornot:OGLBeamformerParameterSetFromParameters:UnsupportedAcquisitionKind', ...
-            'Unsupported acquisition kind: %s', string(parameters.acquisition_kind));
+            'Unsupported acquisition kind: %s', string(bp.acquisition_kind));
 end
 end
 
