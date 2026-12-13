@@ -37,8 +37,9 @@ switch bp.raw_data_kind
 	case ZBP.DataKind.Float16
 		bp.data = typecast(typecast(data, 'uint16'), 'half');
 	case ZBP.DataKind.Float16Complex
+		% complex() does not accept half inputs, so build the complex value with arithmetic
 		bp.data = typecast(typecast(data, 'uint16'), 'half');
-		bp.data = complex(bp.data(1:2:end), bp.data(2:2:end));
+		bp.data = bp.data(1:2:end) + 1i * bp.data(2:2:end);
 end
 
 bp.data = reshape(bp.data, bp.raw_data_dimension);
