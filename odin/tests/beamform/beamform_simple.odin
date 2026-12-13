@@ -7,6 +7,7 @@ import "core:strings"
 import "ornot:beamform"
 import ogl "ornot:beamform/ogl_beamformer"
 import "ornot:zbp"
+import zstd "ornot:zstd"
 
 main :: proc() {
 	context.logger = log.create_console_logger()
@@ -62,10 +63,22 @@ main :: proc() {
 	}
 
 	// Decompress Data
+	decompressed_data: []byte
+	defer delete(decompressed_data)
 	switch raw_compression {
 	case .None:
 	case .ZSTD:
-		log.panic("Not Implemented!")
+		content_size := zstd.getFrameContentSize(raw_data(raw_data_slice), uint(len(raw_data_slice)))
+		if content_size == transmute(u64)i64(zstd.CONTENTSIZE_UNKNOWN) || content_size == transmute(u64)i64(zstd.CONTENTSIZE_ERROR) {
+			log.panicf("Could not get ZSTD frame content size: %d", content_size)
+		}
+
+		decompressed_data = make([]byte, content_size)
+		written := zstd.decompress(raw_data(decompressed_data), uint(len(decompressed_data)), raw_data(raw_data_slice), uint(len(raw_data_slice)))
+		if zstd.isError(written) != 0 do log.panicf("ZSTD decompression failed: %s", zstd.getErrorName(written))
+		if written != uint(content_size) do log.panicf("ZSTD decompressed %d bytes, expected %d", written, content_size)
+
+		raw_data_slice = decompressed_data[:written]
 	}
 
 	data_descriptor := beamform.create_data_descriptor(header)

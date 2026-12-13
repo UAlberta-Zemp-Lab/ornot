@@ -1,0 +1,21 @@
+inputs = [
+	"../../c/external/zstd/lib/zstd.h",
+	"../../c/external/zstd/lib/zstd_errors.h",
+]
+
+imports_file = "zstd.inc"
+
+output_folder = "."
+
+package_name = "ornot_zstd"
+
+remove_function_prefix = "ZSTD_"
+
+remove_type_prefix = "ZSTD_"
+
+remove_macro_prefix = "ZSTD_"
+
+// NOTE: string macro that does not translate to valid Odin; use versionString() instead
+remove = [
+	"ZSTD_LIB_VERSION",
+]
