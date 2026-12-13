@@ -37,6 +37,12 @@ switch class(data)
         else
             dataKind = OGLBeamformerDataKind.Float32Complex;
         end
+    case 'half'
+        if isreal(data)
+            dataKind = OGLBeamformerDataKind.Float16;
+        else
+            dataKind = OGLBeamformerDataKind.Float16Complex;
+        end
     otherwise
         error('ornot:beamform:UnsupportedDataKind', ...
             'Unsupported raw data class: %s', class(data));
