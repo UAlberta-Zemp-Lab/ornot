@@ -16,7 +16,7 @@ end
 
 if ~isempty(options.Data)
     checkLibrary(calllib('ogl_beamformer_lib', 'beamformer_push_data_with_compute', ...
-        options.Data, struct(options.DataDescriptor), struct(pushParameters), registerIndex));
+        interleaveComplex(options.Data), struct(options.DataDescriptor), struct(pushParameters), registerIndex));
 else
     checkLibrary(calllib('ogl_beamformer_lib', 'beamformer_start_compute', ...
         struct(pushParameters), registerIndex));
@@ -40,6 +40,17 @@ else
     beamformed = output.Value;
 end
 beamformed = squeeze(reshape(beamformed, outputPoints));
+end
+
+function data = interleaveComplex(data)
+% The beamformer expects complex samples as interleaved real/imag pairs.
+if isreal(data)
+    return
+end
+interleaved = zeros(2*numel(data), 1, class(data));
+interleaved(1:2:end) = real(data(:));
+interleaved(2:2:end) = imag(data(:));
+data = interleaved;
 end
 
 function checkLibrary(ok)

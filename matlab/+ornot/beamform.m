@@ -48,6 +48,11 @@ switch class(data)
             'Unsupported raw data class: %s', class(data));
 end
 
+% The beamformer rejects demodulation of complex data, which is already at baseband.
+if ~isreal(data)
+    settings.demodulate = false;
+end
+
 descriptor = OGLBeamformerDataDescriptor;
 descriptor.layout        = OGLBeamformerDataLayout.RawBuffer;
 descriptor.kind          = dataKind;
