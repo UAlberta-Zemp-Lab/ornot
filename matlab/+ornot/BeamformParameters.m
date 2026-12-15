@@ -1,16 +1,26 @@
 classdef BeamformParameters
     %% Depending on the source of this data, some properties may be empty
+    %% Represents a superset of the possible data in all Header Versions
     properties
-        raw_data_dimension(1,4)               uint32
         raw_data_kind(1,1)                    ZBP.DataKind
         raw_data_compression_kind(1,1)        ZBP.DataCompressionKind
+        data_layout_kind(1,1)                 ZBP.DataLayoutKind = ZBP.DataLayoutKind.VsxPageSet
+        block_data_layout_parameters(1,1)     ZBP.BlockDataLayoutParameters = ZBP.BlockDataLayoutParameters
+        vsx_page_data_layout_parameters(1,1)  ZBP.VsxPageSetDataLayoutParameters = ZBP.VsxPageSetDataLayoutParameters
+        element_count(1,2)                    uint32 = uint32([0, 0])
+        acquisition_precedence(1,4)           uint32 = uint32([ ...
+            ZBP.LayoutPrecedence.ReceiveEvent, ...
+            ZBP.LayoutPrecedence.Channel, ...
+            ZBP.LayoutPrecedence.DataFrame, ...
+            ZBP.LayoutPrecedence.Ensemble])
+        sample_count(1,1)                     uint32
+        receive_event_count(1,1)              uint32
+        data_frame_count(1,1)                 uint32
+        ensemble_count(1,1)                   uint32
         decode_mode(1,1)                      ZBP.DecodeMode
         sampling_mode(1,1)                    ZBP.SamplingMode
         sampling_frequency(1,1)               single
         speed_of_sound(1,1)                   single
-        sample_count(1,1)                     uint32
-        channel_count(1,1)                    uint32
-        receive_event_count(1,1)              uint32
         transducer_transform_matrices(4,4,:) single
         transducer_tile_count(1,2)            uint32
         transducer_element_pitch(1,2)         single
@@ -28,6 +38,7 @@ classdef BeamformParameters
         emission_parameters cell
         contrast_parameters
         channel_mapping uint16
+        unit_indices(:,1) uint32 = uint32.empty(0, 1)
         acquisition_parameters
         transmit_receive_orientations uint8 % receive_event_count x data_frame_count
         focal_depths single % receive_event_count x data_frame_count
@@ -39,6 +50,31 @@ classdef BeamformParameters
     end
 
     methods
+        function bp = BeamformParameters()
+            blockParameters = ZBP.BlockDataLayoutParameters;
+            blockParameters.precedence = uint32([ ...
+                ZBP.LayoutPrecedence.ReceiveEvent, ...
+                ZBP.LayoutPrecedence.Channel, ...
+                ZBP.LayoutPrecedence.DataFrame, ...
+                ZBP.LayoutPrecedence.Ensemble]);
+            blockParameters.block_size = uint32(0);
+            blockParameters.units_per_block = uint32(0);
+            bp.block_data_layout_parameters = blockParameters;
+
+            stackParameters = ZBP.VsxPageSetDataLayoutParameters;
+            stackParameters.precedence = uint32([ ...
+                ZBP.LayoutPrecedence.ReceiveEvent, ...
+                ZBP.LayoutPrecedence.DataFrame, ...
+                ZBP.LayoutPrecedence.Ensemble]);
+            stackParameters.page_count = uint32(0);
+            stackParameters.stack_height = uint32(0);
+            stackParameters.stack_channel_count = uint32(0);
+            stackParameters.units_per_stack = uint32(0);
+            stackParameters.unit_indices_offset = int32(-1);
+            stackParameters.channel_mapping_offset = int32(-1);
+            bp.vsx_page_data_layout_parameters = stackParameters;
+        end
+
         function ToFile(bp, filename)
             arguments (Input)
                 bp(1,1) ornot.BeamformParameters
@@ -64,20 +100,23 @@ classdef BeamformParameters
             increment_offset = @ornot.BeamformParameters.increment_offset;
             set_bytes = @ornot.BeamformParameters.set_bytes;
 
-            header = ZBP.HeaderV3;
+            header = ZBP.HeaderV4;
             header.magic = ZBP.Constants.HeaderMagic;
-            header.major = 3;
+            header.major = 4;
             header.minor = 0;
-            header.raw_data_dimension = bp.raw_data_dimension;
+            header.sample_count = bp.sample_count;
+            header.receive_event_count = bp.receive_event_count;
+            header.data_frame_count = bp.data_frame_count;
+            header.ensemble_count = bp.ensemble_count;
             header.raw_data_kind = int32(bp.raw_data_kind);
             header.raw_data_compression_kind = int32(bp.raw_data_compression_kind);
+            header.data_layout_kind = uint32(bp.data_layout_kind);
+            header.element_count = bp.element_count;
+            header.acquisition_precedence = bp.acquisition_precedence;
             header.decode_mode = int32(bp.decode_mode);
             header.sampling_mode = int32(bp.sampling_mode);
             header.sampling_frequency = bp.sampling_frequency;
             header.speed_of_sound = bp.speed_of_sound;
-            header.sample_count = bp.sample_count;
-            header.channel_count = bp.channel_count;
-            header.receive_event_count = bp.receive_event_count;
             header.transducer_element_pitch = bp.transducer_element_pitch;
             header.transducer_tile_count = bp.transducer_tile_count;
             header.group_acquisition_time = bp.group_acquisition_time;
@@ -120,12 +159,12 @@ classdef BeamformParameters
                 header.emission_descriptors_offset = -1;
             end
 
-            assert(numel(bp.time_delays) == bp.raw_data_dimension(3))
+            assert(numel(bp.time_delays) == bp.data_frame_count)
             header.time_delays_offset = offset;
             offset = increment_offset(offset, 4*numel(bp.time_delays), offset_alignment);
             bytes = set_bytes(bytes, typecast(bp.time_delays, "uint8"), header.time_delays_offset);
 
-            assert(numel(bp.demodulation_frequencies) == bp.raw_data_dimension(3))
+            assert(numel(bp.demodulation_frequencies) == bp.data_frame_count)
             header.demodulation_frequencies_offset = offset;
             offset = increment_offset(offset, 4*numel(bp.demodulation_frequencies), offset_alignment);
             bytes  = set_bytes(bytes, typecast(bp.demodulation_frequencies, "uint8"), header.demodulation_frequencies_offset);
@@ -141,31 +180,20 @@ classdef BeamformParameters
                 header.contrast_parameters_offset = -1;
             end
 
-            if ~isempty(bp.channel_mapping)
-                header.channel_mapping_offset = offset;
-                assert(numel(bp.channel_mapping) == bp.channel_count);
-                offset = increment_offset(offset, 2*bp.channel_count, offset_alignment);
-                bytes = set_bytes(bytes, typecast(bp.channel_mapping, "uint8"), header.channel_mapping_offset);
-            else
-                header.channel_mapping_offset = -1;
-            end
-
             assert(~isempty(bp.acquisition_parameters), ...
                 "Acquisition Parameters are empty, but acquisition kind requires acquisition parameters");
 
-            data_frame_count = bp.raw_data_dimension(3);
-            receive_count = bp.receive_event_count;
             switch bp.acquisition_kind
                 case ZBP.AcquisitionKind.EPIC_FORCES
                     assert(isa(bp.acquisition_parameters, "ZBP.EPIC_FORCESParameters"));
 
-                    assert(all(size(bp.transmit_foci) == [receive_count, data_frame_count]));
+                    assert(all(size(bp.transmit_foci) == [bp.receive_event_count, bp.data_frame_count]));
 
-                    for i = 1:data_frame_count
+                    for i = 1:bp.data_frame_count
                         bp.acquisition_parameters(i).transmit_foci_offset = offset;
-                        offset = increment_offset(offset, receive_count*ZBP.RCATransmitFocus.byteSize, offset_alignment);
+                        offset = increment_offset(offset, bp.receive_event_count*ZBP.RCATransmitFocus.byteSize, offset_alignment);
                         tfOffset = bp.acquisition_parameters(i).transmit_foci_offset;
-                        for j = 1:receive_count
+                        for j = 1:bp.receive_event_count
                             bytes = set_bytes(bytes, bp.transmit_foci(j, i).toBytes(), tfOffset);
                             tfOffset = increment_offset(tfOffset, ZBP.RCATransmitFocus.byteSize, 1);
                         end
@@ -173,11 +201,11 @@ classdef BeamformParameters
                 case ZBP.AcquisitionKind.RCA_VLS
                     assert(isa(bp.acquisition_parameters, "ZBP.VLSParameters"));
 
-                    assert(all(size(bp.focal_depths) == [receive_count, data_frame_count]));
-                    assert(all(size(bp.origin_offsets) == [receive_count, data_frame_count]));
-                    assert(all(size(bp.transmit_receive_orientations) == [receive_count, data_frame_count]));
+                    assert(all(size(bp.focal_depths) == [bp.receive_event_count, bp.data_frame_count]));
+                    assert(all(size(bp.origin_offsets) == [bp.receive_event_count, bp.data_frame_count]));
+                    assert(all(size(bp.transmit_receive_orientations) == [bp.receive_event_count, bp.data_frame_count]));
 
-                    for i = 1:data_frame_count
+                    for i = 1:bp.data_frame_count
                         focalDepths = bp.focal_depths(:, i);
                         bp.acquisition_parameters(i).focal_depths_offset = offset;
                         offset = increment_offset(offset, 4*numel(focalDepths), offset_alignment);
@@ -196,10 +224,10 @@ classdef BeamformParameters
                 case ZBP.AcquisitionKind.RCA_TPW
                     assert(isa(bp.acquisition_parameters, "ZBP.TPWParameters"));
 
-                    assert(all(size(bp.tilting_angles) == [receive_count, data_frame_count]));
-                    assert(all(size(bp.transmit_receive_orientations) == [receive_count, data_frame_count]));
+                    assert(all(size(bp.tilting_angles) == [bp.receive_event_count, bp.data_frame_count]));
+                    assert(all(size(bp.transmit_receive_orientations) == [bp.receive_event_count, bp.data_frame_count]));
 
-                    for i = 1:data_frame_count
+                    for i = 1:bp.data_frame_count
                         tiltingAngles = bp.tilting_angles(:, i);
                         bp.acquisition_parameters(i).tilting_angles_offset = offset;
                         offset = increment_offset(offset, 4*numel(tiltingAngles), offset_alignment);
@@ -211,16 +239,15 @@ classdef BeamformParameters
                         bytes = set_bytes(bytes, typecast(orientations, "uint8"), bp.acquisition_parameters(i).transmit_receive_orientations_offset);
                     end
                 case {ZBP.AcquisitionKind.UFORCES, ZBP.AcquisitionKind.UHERCULES}
-                    assert(all(size(bp.sparse_elements) == [receive_count - 1, data_frame_count]));
+                    assert(all(size(bp.sparse_elements) == [bp.receive_event_count - 1, bp.data_frame_count]));
 
-                    for i = 1:data_frame_count
+                    for i = 1:bp.data_frame_count
                         bp.acquisition_parameters(i).sparse_elements_offset = offset;
                         offset = increment_offset(offset, 2*numel(bp.sparse_elements(:,i)), offset_alignment);
                         bytes = set_bytes(bytes, typecast(bp.sparse_elements(:,i), "uint8"), bp.acquisition_parameters(i).sparse_elements_offset);
                     end
                 case ZBP.AcquisitionKind.HERO_PA
                     assert(isa(bp.acquisition_parameters, "ZBP.HERO_PAParameters"));
-                    assert(isscalar(bp.acquisition_parameters));
                 case ZBP.AcquisitionKind.HEXDoppler
                     assert(isa(bp.acquisition_parameters, "ZBP.HEXDopplerParameters"));
                     assert(isscalar(bp.acquisition_parameters));
@@ -230,10 +257,10 @@ classdef BeamformParameters
                     assert(isa(bp.acquisition_parameters, "ZBP.XDopplerParameters"));
                     assert(isscalar(bp.acquisition_parameters));
 
-                    assert(sum(bp.acquisition_parameters.angle_count) == receive_count);
+                    assert(sum(bp.acquisition_parameters.angle_count) == bp.receive_event_count);
 
                     assert(~isempty(bp.tilting_angles));
-                    assert(numel(bp.tilting_angles) == receive_count);
+                    assert(numel(bp.tilting_angles) == bp.receive_event_count);
                     bp.acquisition_parameters.tilting_angles_offset = offset;
                     offset = increment_offset(offset, 4*numel(bp.tilting_angles), offset_alignment);
                     bytes = set_bytes(bytes, typecast(bp.tilting_angles, "uint8"), bp.acquisition_parameters.tilting_angles_offset);
@@ -272,8 +299,90 @@ classdef BeamformParameters
 
             offset = increment_offset(offset, 0, offset_alignment);
 
+            if ~isscalar(bp.element_count) && min(bp.element_count) ~= 0
+                receiveOrientations = bp.ReceiveOrientations();
+                assert(isscalar(unique(receiveOrientations)), ...
+                    'ornot:BeamformParameters:InvalidParameter', ...
+                    "Non uniform receive orientations is not supported for non-square arrays!");
+                channelCount = bp.element_count(uint32(receiveOrientations(1)));
+            else
+                channelCount = max(bp.element_count);
+            end
+            assert(channelCount ~= 0, ...
+                'ornot:BeamformParameters:InvalidParameter', ...
+                "At least one element count must be greater than 0!");
+
+            dataByteCount = prod(...
+                uint64(header.sample_count) * ...
+                uint64(header.receive_event_count) * ...
+                uint64(channelCount) * ...
+                uint64(header.data_frame_count) * ...
+                uint64(header.ensemble_count));
+            assert(dataByteCount > 0, ...
+                'ornot:BeamformParameters:InvalidArgument', ...
+                'Data Byte count must be greater than 0');
+
+            channelMapping = bp.channel_mapping;
+            if bp.data_layout_kind == ZBP.DataLayoutKind.VsxPageSet && ~isempty(channelMapping)
+                assert(numel(channelMapping) == sum(double(bp.element_count)), ...
+                    'ornot:BeamformParameters:InvalidChannelMapping', ...
+                    'The channel mapping must contain row and column sections sized by element_count.');
+            end
+
+            switch bp.data_layout_kind
+                case ZBP.DataLayoutKind.Block
+                    blockParameters = bp.block_data_layout_parameters;
+                    if isempty(blockParameters.precedence)
+                        blockParameters.precedence = bp.acquisition_precedence;
+                    end
+                    layoutParameters = blockParameters.toBytes();
+                case ZBP.DataLayoutKind.VsxPageSet
+                    assert(isequal(sort(bp.acquisition_precedence), ...
+                        sort([ZBP.LayoutPrecedence.ReceiveEvent, ZBP.LayoutPrecedence.DataFrame, ZBP.LayoutPrecedence.Ensemble])), ...
+                        'vbi:BeamformParameters:InvalidArgument', ...
+                        "Acquisition precedence must contain ReceiveEvent, DataFrame, and Ensemble exactly once!");
+
+                    stackParameters = bp.vsx_page_data_layout_parameters;
+                    stackParameters.channel_mapping_offset = int32(-1);
+                    stackParameters.unit_indices_offset = int32(-1);
+                    if ~isempty(channelMapping)
+                        assert(numel(channelMapping) == sum(double(bp.element_count)), ...
+                            'ornot:BeamformParameters:InvalidChannelMapping', ...
+                            'The channel mapping length must match the element-count sections.');
+                        stackParameters.channel_mapping_offset = int32(offset);
+                        offset = increment_offset(offset, 2*numel(channelMapping), offset_alignment);
+                        bytes = set_bytes(bytes, typecast(channelMapping(:) - uint16(1), "uint8"), ...
+                            uint64(stackParameters.channel_mapping_offset));
+                    end
+                    if ~isempty(bp.unit_indices)
+                        assert(numel(bp.unit_indices) == stackParameters.units_per_stack, ...
+                            "VSX page-set unit indices must contain one entry per allocation in a page!");
+                        assert(all(bp.unit_indices < stackParameters.units_per_stack), ...
+                            "VSX page-set unit indices must refer to a valid slot within a page!");
+                        stackParameters.unit_indices_offset = int32(offset);
+                        offset = increment_offset(offset, 4*numel(bp.unit_indices), offset_alignment);
+                        bytes = set_bytes(bytes, typecast(bp.unit_indices(:), "uint8"), ...
+                            uint64(stackParameters.unit_indices_offset));
+                    end
+                otherwise
+                    error('ornot:BeamformParameters:UnsupportedDataLayout', ...
+                        'Unsupported data layout kind: %d.', int32(bp.data_layout_kind));
+            end
+
+            if bp.data_layout_kind == ZBP.DataLayoutKind.VsxPageSet
+
+                layoutParameters = stackParameters.toBytes();
+            end
+            header.data_layout_offset = offset;
+            bytes = set_bytes(bytes, layoutParameters, header.data_layout_offset);
+            offset = increment_offset(offset, numel(layoutParameters), offset_alignment);
+
             if ~isempty(bp.data)
-                assert(numel(bp.data) == prod(max(bp.raw_data_dimension, 1)));
+                uncompressedData = ornot.DataToRaw(bp.data, ZBP.DataCompressionKind.None);
+                expectedDataSize = ornot.rawDataByteCount(bp);
+                assert(numel(uncompressedData) == expectedDataSize, ...
+                    'ornot:BeamformParameters:InvalidDataSize', ...
+                    'The data array size does not match the physical data-layout parameters.');
                 d = ornot.DataToRaw(bp.data, bp.raw_data_compression_kind);
                 header.raw_data_offset = offset;
                 header.raw_data_size = numel(d);
@@ -343,7 +452,7 @@ classdef BeamformParameters
             switch baseHeader.major
                 case 1
                     bp = ornot.BeamformParameters.FromV1Bytes(bytes);
-                case {2, 3}
+                case {2, 3, 4}
                     bp = ornot.BeamformParameters.FromV2V3Bytes(bytes, baseHeader.major);
             end
 
@@ -360,7 +469,6 @@ classdef BeamformParameters
             bpV1 = ZBP.HeaderV1.fromBytes(bytes);
 
             bp = ornot.BeamformParameters;
-            bp.raw_data_dimension = bpV1.raw_data_dimension;
             bp.raw_data_kind = ZBP.DataKind.Int16;
             bp.decode_mode = bpV1.decode_mode;
             bp.sampling_mode = ZBP.SamplingMode.Standard;
@@ -368,8 +476,30 @@ classdef BeamformParameters
             bp.demodulation_frequencies = bpV1.demodulation_frequency;
             bp.speed_of_sound = bpV1.speed_of_sound;
             bp.sample_count = bpV1.sample_count;
-            bp.channel_count = bpV1.channel_count;
             bp.receive_event_count = bpV1.receive_event_count;
+            receiveOrientations = bp.ReceiveOrientations();
+            if isscalar(unique(receiveOrientations))
+                bp.element_count(uint32(receiveOrientations(1))) = bpV1.channel_count;
+            else
+                bp.element_count = bpV1.channel_count;
+            end
+            bp.data_frame_count = bpV1.raw_data_dimension(3);
+            bp.ensemble_count = bpV1.raw_data_dimension(4);
+            bp.data_layout_kind = ZBP.DataLayoutKind.VsxPageSet;
+            bp.acquisition_precedence = uint32([ ...
+                ZBP.LayoutPrecedence.Channel, ...
+                ZBP.LayoutPrecedence.ReceiveEvent, ...
+                ZBP.LayoutPrecedence.DataFrame, ...
+                ZBP.LayoutPrecedence.Ensemble]);
+            vsxPageSetParameters = ZBP.VsxPageSetDataLayoutParameters;
+            vsxPageSetParameters.precedence = bp.acquisition_precedence(2:4);
+            vsxPageSetParameters.page_count = uint32(bp.data_frame_count * bp.ensemble_count);
+            vsxPageSetParameters.stack_height = bpV1.raw_data_dimension(1);
+            vsxPageSetParameters.stack_channel_count = bpV1.raw_data_dimension(2);
+            vsxPageSetParameters.units_per_stack = bpV1.receive_event_count;
+            vsxPageSetParameters.unit_indices_offset = int32(-1);
+            vsxPageSetParameters.channel_mapping_offset = int32(-1);
+            bp.vsx_page_data_layout_parameters = vsxPageSetParameters;
             bp.transducer_transform_matrices = bpV1.transducer_transform_matrix;
             bp.transducer_element_pitch = bpV1.transducer_element_pitch;
             bp.time_delays = bpV1.time_offset;
@@ -427,36 +557,87 @@ classdef BeamformParameters
                 bp(1,1) ornot.BeamformParameters
             end
 
-            if major == 3
+            if major == 4
+                header = ZBP.HeaderV4.fromBytes(bytes);
+            elseif major == 3
                 header = ZBP.HeaderV3.fromBytes(bytes);
             elseif major == 2
                 header = ZBP.HeaderV2.fromBytes(bytes);
             end
 
             bp = ornot.BeamformParameters;
-            bp.raw_data_dimension = header.raw_data_dimension;
             bp.raw_data_kind = header.raw_data_kind;
             bp.raw_data_compression_kind = header.raw_data_compression_kind;
             bp.decode_mode = header.decode_mode;
             bp.sampling_mode = header.sampling_mode;
             bp.sampling_frequency = header.sampling_frequency;
             bp.speed_of_sound = header.speed_of_sound;
-            bp.sample_count = header.sample_count;
-            bp.channel_count = header.channel_count;
-            bp.receive_event_count = header.receive_event_count;
             bp.transducer_element_pitch = header.transducer_element_pitch;
             bp.group_acquisition_time = header.group_acquisition_time;
             bp.ensemble_repetition_interval = header.ensemble_repetition_interval;
             bp.acquisition_kind = header.acquisition_mode;
             bp.contrast_mode = header.contrast_mode;
 
-            data_frame_count = header.raw_data_dimension(3);
-            if major == 3
+            bp.sample_count = header.sample_count;
+            bp.receive_event_count = header.receive_event_count;
+
+            if major == 4
+                bp.data_layout_kind = ZBP.DataLayoutKind(int32(header.data_layout_kind));
+                bp.element_count = header.element_count;
+                bp.acquisition_precedence = header.acquisition_precedence;
+                bp.element_count = header.element_count;
+                bp.data_frame_count = header.data_frame_count;
+                bp.ensemble_count = header.ensemble_count;
+                switch bp.data_layout_kind
+                    case ZBP.DataLayoutKind.Block
+                        layoutBytes = bytes(double(header.data_layout_offset) + (1:ZBP.BlockDataLayoutParameters.byteSize));
+                        bp.block_data_layout_parameters = ...
+                            ZBP.BlockDataLayoutParameters.fromBytes(layoutBytes);
+                    case ZBP.DataLayoutKind.VsxPageSet
+                        layoutBytes = bytes(double(header.data_layout_offset) + (1:ZBP.VsxPageSetDataLayoutParameters.byteSize));
+                        bp.vsx_page_data_layout_parameters = ...
+                            ZBP.VsxPageSetDataLayoutParameters.fromBytes(layoutBytes);
+                    otherwise
+                        error('ornot:BeamformParameters:UnsupportedDataLayout', ...
+                            'Unsupported data layout kind: %d.', int32(header.data_layout_kind));
+                end
+            else
+                receiveOrientations = bp.ReceiveOrientations();
+                if isscalar(unique(receiveOrientations))
+                    bp.element_count(uint32(receiveOrientations(1))) = header.channel_count;
+                else
+                    bp.element_count = header.channel_count;
+                end
+                bp.data_frame_count = header.raw_data_dimension(3);
+                bp.ensemble_count = header.raw_data_dimension(4);
+                channel_mapping_offset = header.channel_mapping_offset;
+
+                bp.data_layout_kind = ZBP.DataLayoutKind.VsxPageSet;
+                bp.acquisition_precedence = uint32([ ...
+                    ZBP.LayoutPrecedence.ReceiveEvent, ...
+                    ZBP.LayoutPrecedence.Channel, ...
+                    ZBP.LayoutPrecedence.DataFrame, ...
+                    ZBP.LayoutPrecedence.Ensemble]);
+
+                pageSetParams = ZBP.VsxPageSetDataLayoutParameters;
+                pageSetParams.precedence = bp.acquisition_precedence([1, 3, 4]);
+                pageSetParams.page_count = uint32(bp.data_frame_count * bp.ensemble_count);
+                pageSetParams.stack_height = header.raw_data_dimension(1);
+                pageSetParams.stack_channel_count = header.raw_data_dimension(2);
+                pageSetParams.units_per_stack = bp.receive_event_count;
+                pageSetParams.unit_indices_offset = int32(-1);
+                pageSetParams.channel_mapping_offset = header.channel_mapping_offset;
+
+                bp.vsx_page_data_layout_parameters = pageSetParams;
+            end
+
+            data_frame_count = bp.data_frame_count;
+            if major == 3 || major == 4
                 bp.time_delays = typecast(bytes(uint32(header.time_delays_offset) + (1:(4*data_frame_count))), 'single');
                 bp.demodulation_frequencies = typecast(bytes(uint32(header.demodulation_frequencies_offset) + (1:(4*data_frame_count))), 'single');
                 bp.transducer_tile_count = header.transducer_tile_count;
-                matrices = typecast(bytes(uint32(header.transducer_transforms_offset) + uint32(1:(4*16*prod(bp.transducer_tile_count)))), 'single');
-                bp.transducer_transform_matrices = reshape(matrices, 4, 4, []);
+                ttMatrices = typecast(bytes(uint32(header.transducer_transforms_offset) + uint32(1:(4*16*prod(bp.transducer_tile_count)))), 'single');
+                bp.transducer_transform_matrices = reshape(ttMatrices, 4, 4, []);
                 bp.contrast_data_flags = header.contrast_data_flags;
 
                 if header.string_count > 0
@@ -500,17 +681,22 @@ classdef BeamformParameters
                 assert(false, "Loading Contrast Parameters not currently supported")
             end
 
-            if header.channel_mapping_offset >= 0
-                channel_count = header.channel_count;
-                bp.channel_mapping = typecast(bytes(uint32(header.channel_mapping_offset) + (1:(2*channel_count))), 'uint16');
-                if numel(bp.channel_mapping) == bp.raw_data_dimension(2) / 2
-                    bp.channel_mapping = [bp.channel_mapping; bp.channel_mapping];
+            if bp.data_layout_kind == ZBP.DataLayoutKind.VsxStack
+                pageSetParameters = bp.vsx_page_data_layout_parameters;
+                if pageSetParameters.channel_mapping_offset >= 0
+                    channelCount = sum(bp.element_count);
+                    bp.channel_mapping = typecast(bytes(uint32(bp.vsx_page_data_layout_parameters.channel_mapping_offset) + (1:(2*channelCount))), 'uint16');
+                end
+                if pageSetParameters.unit_indices_offset > 0
+                    unitIndexCount = bp.receive_event_count * bp.data_frame_count;
+                    bp.unit_indices = typecast(bytes( ...
+                        double(pageSetParameters.unit_indices_offset) + (1:(4*double(unitIndexCount)))), 'uint32');
                 end
             end
 
-            data_frame_count = header.raw_data_dimension(3);
-            receive_count = header.receive_event_count;
-            sparse_element_count = header.receive_event_count - 1;
+            data_frame_count = bp.data_frame_count;
+            receive_count = bp.receive_event_count;
+            sparse_element_count = bp.receive_event_count - 1;
             if header.acquisition_parameters_offset >= 0
                 switch header.acquisition_mode
                     case ZBP.AcquisitionKind.FORCES
@@ -618,7 +804,7 @@ classdef BeamformParameters
 
             if header.raw_data_offset >= 0
                 byteCount = 0;
-                if major == 3
+                if major == 3 || major == 4
                     byteCount = header.raw_data_size;
                 elseif major == 2
                     switch header.raw_data_compression_kind
@@ -640,7 +826,7 @@ classdef BeamformParameters
             % NOTE(DD): V2.1 data files have a bug where the emission peak excitation time is not added to the time offset
             if header.major == 2 && header.minor == 1
                 if ~isempty(bp.emission_descriptors) && ~isempty(bp.emission_parameters)
-                    for i = 1:bp.raw_data_dimension(3)
+                    for i = 1:bp.data_frame_count
                         emissionDescriptor = bp.emission_descriptors(i);
                         emissionParameters = bp.emission_parameters{emissionDescriptor};
                         switch class(emissionParameters)
@@ -654,6 +840,94 @@ classdef BeamformParameters
                     end
                 end
             end
+        end
+    end
+
+    % Public utility functions
+    methods
+        function orientations = ReceiveOrientations(bp)
+            arguments (Input)
+                bp(1,1) ornot.BeamformParameters
+            end
+            arguments (Output)
+                orientations ZBP.RCAOrientation
+            end
+
+            receiveCount = double(bp.receive_event_count);
+            dataFrameCount = double(bp.data_frame_count);
+            if ~isempty(bp.transmit_receive_orientations)
+                [~, orientations] = ornot.unpackTransmitReceiveOrientation( ...
+                    bp.transmit_receive_orientations);
+            elseif ~isempty(bp.transmit_foci)
+                rawOrientations = reshape( ...
+                    [bp.transmit_foci.transmit_receive_orientation], ...
+                    receiveCount, dataFrameCount);
+                [~, orientations] = ornot.unpackTransmitReceiveOrientation(uint8(rawOrientations));
+            elseif ~isempty(bp.acquisition_parameters) ...
+                    && isprop(bp.acquisition_parameters(1), 'transmit_receive_orientation')
+                assert(numel(bp.acquisition_parameters) == 1 ...
+                    || numel(bp.acquisition_parameters) == dataFrameCount, ...
+                    'ornot:BeamformParameters:InvalidAcquisitionParameters', ...
+                    'Acquisition parameters must be shared or have one entry per data frame.');
+                rawOrientations = zeros(receiveCount, dataFrameCount, 'uint32');
+                for dataFrameIndex = 1:dataFrameCount
+                    parameterIndex = dataFrameIndex;
+                    if numel(bp.acquisition_parameters) == 1
+                        parameterIndex = 1;
+                    end
+                    rawOrientations(:, dataFrameIndex) = ...
+                        uint32(bp.acquisition_parameters(parameterIndex).transmit_receive_orientation);
+                end
+                [~, orientations] = ornot.unpackTransmitReceiveOrientation(uint8(rawOrientations));
+            elseif ~isempty(bp.acquisition_parameters) ...
+                    && isprop(bp.acquisition_parameters(1), 'transmit_focus')
+                assert(numel(bp.acquisition_parameters) == 1 ...
+                    || numel(bp.acquisition_parameters) == dataFrameCount, ...
+                    'ornot:BeamformParameters:InvalidAcquisitionParameters', ...
+                    'Acquisition parameters must be shared or have one entry per data frame.');
+                rawOrientations = zeros(receiveCount, dataFrameCount, 'uint32');
+                for dataFrameIndex = 1:dataFrameCount
+                    parameterIndex = dataFrameIndex;
+                    if numel(bp.acquisition_parameters) == 1
+                        parameterIndex = 1;
+                    end
+                    focus = bp.acquisition_parameters(parameterIndex).transmit_focus;
+                    rawOrientations(:, dataFrameIndex) = ...
+                        uint32(focus.transmit_receive_orientation);
+                end
+                [~, orientations] = ornot.unpackTransmitReceiveOrientation(uint8(rawOrientations));
+            else
+                orientations = ZBP.RCAOrientation(zeros(receiveCount, dataFrameCount, 'uint32'));
+            end
+
+            assert(isequal(size(orientations), [receiveCount, dataFrameCount]), ...
+                'ornot:BeamformParameters:InvalidReceiveOrientations', ...
+                'Receive orientations must have one value per receive-event/data-frame pair.');
+        end
+
+        function [rowMapping, columnMapping] = ChannelMappings(bp)
+            arguments (Input)
+                bp(1,1) ornot.BeamformParameters
+            end
+            arguments (Output)
+                rowMapping(:,1) uint16
+                columnMapping(:,1) uint16
+            end
+
+            rowMapping = uint16.empty(0, 1);
+            columnMapping = uint16.empty(0, 1);
+            if isempty(bp.channel_mapping)
+                return
+            end
+
+            rowCount = double(bp.element_count(1));
+            columnCount = double(bp.element_count(2));
+            assert(numel(bp.channel_mapping) == rowCount + columnCount, ...
+                'ornot:BeamformParameters:InvalidChannelMapping', ...
+                'The channel mapping must contain row and column sections sized by element_count.');
+            rowMapping = reshape(bp.channel_mapping(1:rowCount), [], 1);
+            columnMapping = reshape( ...
+                bp.channel_mapping(rowCount + (1:columnCount)), [], 1);
         end
     end
 

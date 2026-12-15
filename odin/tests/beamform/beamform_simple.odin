@@ -56,6 +56,8 @@ main :: proc() {
 			raw_data_slice, _ = zbp.get_header_offset_slice(header, []byte, h.raw_data_offset, h.raw_data_size)
 			raw_compression = h.raw_data_compression_kind
 		}
+	case ^zbp.HeaderV4:
+		log.panic("Not Implemented!")
 	}
 
 	if len(raw_data_slice) == 0 {
