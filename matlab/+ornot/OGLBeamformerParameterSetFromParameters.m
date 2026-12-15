@@ -62,16 +62,18 @@ end
 if ~isempty(bp.emission_descriptors) && ~isempty(bp.emission_parameters)
     emissionDescriptor = bp.emission_descriptors(section_number);
     emissionParameters = bp.emission_parameters{emissionDescriptor};
-    switch class(emissionParameters)
-        case 'ZBP.EmissionSineParameters'
-            parameterSet.emission_parameters.kind = uint32(OGLBeamformerEmissionKind.Sine);
-        case 'ZBP.EmissionChirpParameters'
-            parameterSet.emission_parameters.kind = uint32(OGLBeamformerEmissionKind.Chirp);
-        otherwise
-            error('ornot:OGLBeamformerParameterSetFromParameters:InvalidParameter', ...
-                "Unsupported EmissionType!");
+    if ~isempty(emissionParameters)
+        switch class(emissionParameters)
+            case 'ZBP.EmissionSineParameters'
+                parameterSet.emission_parameters.kind = uint32(OGLBeamformerEmissionKind.Sine);
+            case 'ZBP.EmissionChirpParameters'
+                parameterSet.emission_parameters.kind = uint32(OGLBeamformerEmissionKind.Chirp);
+            otherwise
+                error('ornot:OGLBeamformerParameterSetFromParameters:InvalidParameter', ...
+                    "Unsupported EmissionType!");
+        end
+        parameterSet.emission_parameters.data = emissionParameters.toBytes();
     end
-    parameterSet.emission_parameters.data = emissionParameters.toBytes();
 end
 
 if ~isempty(bp.channel_mapping)
