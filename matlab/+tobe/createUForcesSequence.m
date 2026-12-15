@@ -2,7 +2,7 @@ function [biasPattern, transmitApodization, transmitDelays, receiveApodization, 
 arguments (Input)
     array(1,1) tobe.RowColumnArray
     uForcesParameters(:,1) ZBP.uFORCESParameters
-    sparseElements(:,:) uint16 % section_count x receive_event_count
+    sparseElements(:,:) uint16 % data_frame_count x receive_event_count
     speedOfSound(1,1) single
     transmitFNumber single = 1;
 end

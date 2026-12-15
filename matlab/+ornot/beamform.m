@@ -12,7 +12,7 @@ if ~ornot.checkBeamformer()
         "Could not connect to the beamformer!");
 end
 
-% Allocate Section Count x Ensemble Count x Region Count images
+% Allocate Data Frame Count x Ensemble Count x Region Count images
 images_size = [bp.raw_data_dimension(3), bp.raw_data_dimension(4), numel(settings.regions)];
 if nargout ~= 0
     images = cell(images_size);
