@@ -1,8 +1,8 @@
-function [parameterSet, pushParameters] = OGLBeamformerParameterSetFromParameters(bp, settings, section_number)
+function [parameterSet, pushParameters] = OGLBeamformerParameterSetFromParameters(bp, settings, data_frame_index)
 arguments (Input)
     bp(1,1)     ornot.BeamformParameters
     settings(1,1)       ornot.BeamformSettings
-    section_number(1,1) uint16
+    data_frame_index(1,1) uint16
 end
 arguments (Output)
     parameterSet(1,1)   OGLBeamformerParameterSet
@@ -13,9 +13,9 @@ eventCount = double(bp.receive_event_count);
 
 parameterSet = OGLBeamformerParameterSet;
 parameterSet.sampling_frequency       = bp.sampling_frequency;
-parameterSet.demodulation_frequency   = bp.demodulation_frequencies(section_number);
+parameterSet.demodulation_frequency   = bp.demodulation_frequencies(data_frame_index);
 parameterSet.speed_of_sound           = bp.speed_of_sound;
-parameterSet.time_offset              = bp.time_delays(section_number);
+parameterSet.time_offset              = bp.time_delays(data_frame_index);
 parameterSet.transducer_element_pitch = bp.transducer_element_pitch;
 parameterSet.transducer_channel_count = uint16([bp.channel_count, bp.channel_count]);
 parameterSet.transducer_tile_count    = uint16([1, 1]);
@@ -26,7 +26,7 @@ parameterSet.decimation_rate          = settings.decimation_rate;
 parameterSet.f_number                 = settings.receive_fnumber;
 parameterSet.interpolation_mode       = settings.interpolation_mode;
 parameterSet.reconstruction_flags     = reconstructionFlags(settings);
-parameterSet.input_filter             = inputFilter(bp, section_number);
+parameterSet.input_filter             = inputFilter(bp, data_frame_index);
 parameterSet.transducer_transforms    = single(reshape(bp.transducer_transform_matrices(:,:,1), 1, []));
 
 switch bp.decode_mode
@@ -60,7 +60,7 @@ switch bp.sampling_mode
 end
 
 if ~isempty(bp.emission_descriptors) && ~isempty(bp.emission_parameters)
-    emissionDescriptor = bp.emission_descriptors(section_number);
+    emissionDescriptor = bp.emission_descriptors(data_frame_index);
     emissionParameters = bp.emission_parameters{emissionDescriptor};
     if ~isempty(emissionParameters)
         switch class(emissionParameters)
@@ -86,7 +86,7 @@ parameterSet.channel_mapping = uint16(channelMapping(:).');
 if ~isempty(bp.sparse_elements)
     sparse = reshape(bp.sparse_elements, ...
         bp.receive_event_count - 1, bp.raw_data_dimension(3));
-    parameterSet.sparse_elements = uint16(sparse(:, section_number).');
+    parameterSet.sparse_elements = uint16(sparse(:, data_frame_index).');
 else
     parameterSet.sparse_elements = [];
 end
@@ -96,9 +96,9 @@ pushParameters = OGLBeamformerPushParameters;
 switch bp.acquisition_kind
     case ZBP.AcquisitionKind.RCA_VLS
         parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.RCA_VLS;
-        focalDepths   = bp.focal_depths(1:eventCount, section_number);
-        originOffsets = bp.origin_offsets(1:eventCount, section_number);
-        orientations  = bp.transmit_receive_orientations(1:eventCount, section_number);
+        focalDepths   = bp.focal_depths(1:eventCount, data_frame_index);
+        originOffsets = bp.origin_offsets(1:eventCount, data_frame_index);
+        orientations  = bp.transmit_receive_orientations(1:eventCount, data_frame_index);
         parameterSet.focus_depths = single(focalDepths.');
         parameterSet.origin_offsets = single(originOffsets.');
         parameterSet.transmit_receive_orientations = uint8(orientations.');
@@ -107,8 +107,8 @@ switch bp.acquisition_kind
         pushParameters.transmit_receive_orientation = uint16(orientations(1));
     case ZBP.AcquisitionKind.RCA_TPW
         parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.RCA_TPW;
-        tiltingAngles = bp.tilting_angles(1:eventCount, section_number);
-        orientations  = bp.transmit_receive_orientations(1:eventCount, section_number);
+        tiltingAngles = bp.tilting_angles(1:eventCount, data_frame_index);
+        orientations  = bp.transmit_receive_orientations(1:eventCount, data_frame_index);
         parameterSet.tilting_angles = single(tiltingAngles.');
         parameterSet.transmit_receive_orientations = uint8(orientations.');
         pushParameters.focus_depth = single(Inf);
@@ -116,7 +116,7 @@ switch bp.acquisition_kind
         pushParameters.transmit_receive_orientation = uint16(orientations(1));
     case ZBP.AcquisitionKind.EPIC_FORCES % TODO: Temporary approximation for visualization purposes.
         parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.FORCES;
-        transmitFoci = bp.transmit_foci(section_number, :);
+        transmitFoci = bp.transmit_foci(data_frame_index, :);
         parameterSet.focus_depths = single([transmitFoci.focal_depth]);
         parameterSet.tilting_angles = single([transmitFoci.steering_angle]);
         parameterSet.origin_offsets = zeros(1, eventCount, 'single');
@@ -127,7 +127,7 @@ switch bp.acquisition_kind
         pushParameters.transmit_receive_orientation = uint16(centerFocus.transmit_receive_orientation);
     case ZBP.AcquisitionKind.HERO_PA
         parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.HERO_PA;
-        orientation = bp.acquisition_parameters(section_number).transmit_receive_orientation;
+        orientation = bp.acquisition_parameters(data_frame_index).transmit_receive_orientation;
         parameterSet.transmit_receive_orientations = repmat(uint8(orientation), 1, eventCount);
         pushParameters.transmit_receive_orientation = uint16(orientation);
     case {ZBP.AcquisitionKind.FORCES, ZBP.AcquisitionKind.UFORCES, ...
@@ -142,7 +142,7 @@ switch bp.acquisition_kind
             case ZBP.AcquisitionKind.UHERCULES
                 parameterSet.acquisition_kind = OGLBeamformerAcquisitionKind.UHERCULES;
         end
-        transmitFocus = bp.acquisition_parameters(section_number).transmit_focus;
+        transmitFocus = bp.acquisition_parameters(data_frame_index).transmit_focus;
         parameterSet.focus_depths = repmat(single(transmitFocus.focal_depth), 1, eventCount);
         parameterSet.tilting_angles = repmat(single(transmitFocus.steering_angle), 1, eventCount);
         parameterSet.origin_offsets = repmat(single(transmitFocus.origin_offset), 1, eventCount);
@@ -170,13 +170,13 @@ if settings.coherency_weighting
 end
 end
 
-function filter = inputFilter(parameters, section_number)
+function filter = inputFilter(parameters, data_frame_index)
 filter = OGLBeamformerFilter;
 if isempty(parameters.emission_descriptors) || isempty(parameters.emission_parameters)
     return
 end
-emissionParameters = parameters.emission_parameters{parameters.emission_descriptors(section_number)};
-demodulationFrequency = parameters.demodulation_frequencies(section_number);
+emissionParameters = parameters.emission_parameters{parameters.emission_descriptors(data_frame_index)};
+demodulationFrequency = parameters.demodulation_frequencies(data_frame_index);
 filter.sampling_frequency = parameters.sampling_frequency / 2;
 switch class(emissionParameters)
     case "ZBP.EmissionSineParameters"
